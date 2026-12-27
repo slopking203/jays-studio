@@ -969,6 +969,73 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
 
   function draw() { renderer.render(scene, camera); }
 
+  /* ---------- motion blur ----------
+     A light smear in the direction things slide past while you walk or turn. The room is drawn as usual, then the
+     finished picture is copied and each pixel is averaged along the path it just took. That path comes from where the
+     camera was a moment ago (BLUR.walk and BLUR.turn, in seconds), taking each pixel to be on the room's walls, floor or ceiling, so
+     no second drawing of the room is needed. Standing still, nothing extra runs and the picture is untouched.
+     Full only. Off for visitors whose device asks for less motion, and it turns itself off where it can't keep up. */
+  const BLUR = { on: !LITE && !reduceMotion, walk: 0.026, turn: 0.007, ease: 0.05, most: 0.03, t: 0, n: 0 };   // most: longest smear, as a share of the screen's long side
+  const was = { x: 0, z: 0, yaw: 0, pitch: 0, ready: false }, vel = { x: 0, z: 0, yaw: 0, pitch: 0 };
+  let blurPass = null;
+  function makeBlur() {
+    const u = { pic: { value: null }, eye: { value: new THREE.Vector3() }, toWorld: { value: new THREE.Matrix4() }, before: { value: new THREE.Matrix4() }, most: { value: new THREE.Vector2() } };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: u, depthTest: false, depthWrite: false, toneMapped: false,
+      vertexShader: "varying vec2 at; void main() { at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `
+        precision highp float;
+        uniform sampler2D pic; uniform vec3 eye; uniform mat4 toWorld, before; uniform vec2 most; varying vec2 at;
+        void main() {
+          vec4 far = toWorld * vec4(at * 2.0 - 1.0, 1.0, 1.0);
+          vec3 dir = far.xyz / far.w - eye;
+          dir += vec3(1e-5) * (step(0.0, dir) * 2.0 - 1.0);
+          vec3 hit = (mix(vec3(0.0, 0.0, -5.2), vec3(6.0, 2.8, 0.0), step(0.0, dir)) - eye) / dir;   // how far to each wall
+          vec4 p = before * vec4(eye + dir * min(hit.x, min(hit.y, hit.z)), 1.0);
+          vec2 path = at - (p.xy / p.w * 0.5 + 0.5);
+          path /= max(1.0, length(path / most));
+          float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // hides the steps between samples
+          vec3 sum = vec3(0.0);
+          for (int i = 0; i < 8; i++) sum += texture2D(pic, at + path * ((float(i) + grain) / 8.0 - 0.5)).rgb;
+          gl_FragColor = vec4(sum / 8.0, 1.0);
+        }` });
+    const tri = new THREE.BufferGeometry();
+    tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const mesh = new THREE.Mesh(tri, mat); mesh.frustumCulled = false;
+    const sc = new THREE.Scene(); sc.add(mesh);
+    return { u, scene: sc, eye: new THREE.PerspectiveCamera(), size: new THREE.Vector2(), corner: new THREE.Vector2(), pic: null };
+  }
+  function motionBlur(dt) {
+    if (!BLUR.on || dt <= 0) return;
+    if (!was.ready) { Object.assign(was, state); was.ready = true; return; }
+    /* the camera's speed, smoothed a little so uneven finger moves don't flicker and the blur eases out as you stop */
+    const k = 1 - Math.exp(-dt / BLUR.ease);
+    vel.x += ((state.x - was.x) / dt - vel.x) * k; vel.z += ((state.z - was.z) / dt - vel.z) * k;
+    vel.yaw += (angDiff(was.yaw, state.yaw) / dt - vel.yaw) * k; vel.pitch += ((state.pitch - was.pitch) / dt - vel.pitch) * k;
+    was.x = state.x; was.z = state.z; was.yaw = state.yaw; was.pitch = state.pitch;
+    if (Math.hypot(vel.x, vel.z) * 0.5 + Math.hypot(vel.yaw, vel.pitch) < 0.06) return;         // under about a pixel
+    if (!blurPass) blurPass = makeBlur();
+    const b = blurPass, u = b.u, e = b.eye;
+    renderer.getDrawingBufferSize(b.size);
+    if (!b.pic || b.pic.image.width !== b.size.x || b.pic.image.height !== b.size.y) {
+      if (b.pic) b.pic.dispose();
+      b.pic = new THREE.DataTexture(null, b.size.x, b.size.y, THREE.RGBFormat);
+      b.pic.minFilter = b.pic.magFilter = THREE.LinearFilter; b.pic.generateMipmaps = false; b.pic.needsUpdate = true;
+      u.pic.value = b.pic;
+    }
+    e.rotation.order = "YXZ"; e.position.copy(camera.position); e.position.x -= vel.x * BLUR.walk; e.position.z -= vel.z * BLUR.walk;
+    e.rotation.set(state.pitch - vel.pitch * BLUR.turn, state.yaw - vel.yaw * BLUR.turn, 0); e.updateMatrixWorld();
+    u.before.value.multiplyMatrices(camera.projectionMatrix, e.matrixWorldInverse);
+    u.toWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+    u.eye.value.copy(camera.position);
+    const long = BLUR.most * Math.max(b.size.x, b.size.y); u.most.value.set(long / b.size.x, long / b.size.y);
+    renderer.copyFramebufferToTexture(b.corner, b.pic);
+    renderer.render(b.scene, camera);
+    /* after a second and a half of moving: if this device draws fewer than 40 pictures a second, do without */
+    BLUR.t += dt; BLUR.n++;
+    if (BLUR.t > 1.5) { if (BLUR.n / BLUR.t < 40) BLUR.on = false; BLUR.t = BLUR.n = 0; }
+  }
+
   /* ---------- YouTube player over the TV screen ----------
      Shows while the TV card is open and the camera has arrived. Closing the card
      removes the player, which also stops the sound. */
@@ -1310,7 +1377,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     }
     /* a phone that can't keep up in Full gets fewer pixels to draw, without reloading */
     if (!LITE && perf.n >= 0) { perf.n++; perf.t += dt;
-      if (perf.t > 4) { if (perf.n / perf.t < 27 && pixelRatio > 1) { pixelRatio = 1; renderer.setPixelRatio(1); resize(); } perf.n = -1; } }
+      if (perf.t > 4) { if (perf.n / perf.t < 27 && pixelRatio > 1) { pixelRatio = 1; renderer.setPixelRatio(1); resize(); BLUR.on = false; } perf.n = -1; } }
     if (marker.material.opacity > 0) marker.material.opacity = Math.max(0, marker.material.opacity - dt * (moveTo ? 0.4 : 2.5));
 
     const bob = (moveTo || f || s) && !reduceMotion ? Math.sin(now * 0.011) * 0.018 : 0;
@@ -1319,7 +1386,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     camera.updateMatrixWorld();
 
     tickTV(dt); tickArcade(dt);
-    draw();
+    draw(); motionBlur(dt);
 
     const w = canvas.clientWidth, h = canvas.clientHeight;
     updateTVPlayer(w, h);
