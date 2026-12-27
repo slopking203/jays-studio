@@ -505,6 +505,25 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     t.generateMipmaps = true; t.anisotropy = Math.min(LITE ? 1 : 2, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true;
     return t;
   }
+  /* The arc lamp's shade hangs at eye level where you walk past the sofa, so up close it filled the screen.
+     It turns see-through within about a metre instead. (Nothing else on this sheet stands inside its box.) */
+  function fadeLamp(mat) {
+    const inner = mat.onBeforeCompile, own = Object.prototype.hasOwnProperty.call(mat, "onBeforeCompile");
+    mat.onBeforeCompile = (sh, r) => {
+      if (own) inner(sh, r);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoom;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoom = (modelMatrix * vec4(position, 1.0)).xyz;");
+      sh.uniforms.eyeAt = { value: camera.position };
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 eyeAt; varying vec3 vRoom;")
+        .replace("#include <map_fragment>", `
+        if (vRoom.y > 0.9 && all(greaterThan(vRoom.xz, vec2(2.5, -3.45))) && all(lessThan(vRoom.xz, vec2(3.75, -1.1)))) {
+          float seen = smoothstep(0.75, 1.0, distance(vRoom, eyeAt));
+          if (seen < 0.999 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= seen) discard;
+        }
+        #include <map_fragment>`);
+    };
+    mat.customProgramCacheKey = () => "lamp" + own;
+  }
   let grain = null;
   /* gives one mesh of the model its grain; the mesh keeps its plain baked look if the list doesn't fit it */
   function addDetail(mesh, info) {
@@ -572,7 +591,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     const m = o.name.match(/^(?:full|lite)_([a-z]+)/);
-    if (m && T[m[1]]) { o.material = new THREE.MeshBasicMaterial({ map: T[m[1]] }); addDetail(o, detail); return; }
+    if (m && T[m[1]]) { o.material = new THREE.MeshBasicMaterial({ map: T[m[1]] }); addDetail(o, detail); if (m[1] === "props") fadeLamp(o.material); return; }
     dyn[o.name] = o;
   });
   const S = {};                                           // each live screen's four corners in the room
@@ -698,6 +717,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     dyn.screen_tv.material = screenMat(tex);
     const c0 = centre(S.screen_tv.map((p) => p.clone()));
     register("tv", "TV", 0.03, [2.55, EYE, c0.z], [c0.x, c0.y, c0.z]);
+    interactives[interactives.length - 1].fit = 1.55;
   })();
 
   /* Remote on the coffee table -> next TV channel */
@@ -820,7 +840,8 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   /* ---------- furniture you can't walk through ---------- */
   const SOLID = ["Sofa", "SofaConsole", "CoffeeTable", "Console", "Bed", "Bench", "Nightstand", "Desk", "Chair", "Bookshelf", "Arcade", "Pouf",
     "RubberPlant", "SnakePlant", "Tripod"];
-  const walls = SOLID.filter((k) => P[k]).map((k) => [P[k].min[0] - 0.2, P[k].max[0] + 0.2, P[k].min[2] - 0.2, P[k].max[2] + 0.2]);
+  const TALL = { Bookshelf: 0.45, Arcade: 0.4, RubberPlant: 0.4 };          // these reach eye level, so stop a bit further off
+  const walls = SOLID.filter((k) => P[k]).map((k) => { const d = TALL[k] || 0.2; return [P[k].min[0] - d, P[k].max[0] + d, P[k].min[2] - d, P[k].max[2] + d]; });
   walls.push([3.52 - 0.35, 3.52 + 0.35, -3.16 - 0.35, -3.16 + 0.35]);       // the arc lamp's base
   const blocked = (x, z) => walls.some((w) => x > w[0] && x < w[1] && z > w[2] && z < w[3]);
 
@@ -842,17 +863,26 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   marker.rotation.x = -Math.PI / 2; marker.position.y = 0.022; scene.add(marker);
 
   /* ---------- camera state ---------- */
-  const state = { x: 5.0, z: -0.75, yaw: 0.9, pitch: -0.06 };
+  const state = window.innerWidth < window.innerHeight ? { x: 5.65, z: -0.32, yaw: 1.0, pitch: -0.08 }   // a phone starts in the corner, to fit more of the room in
+    : { x: 5.3, z: -0.5, yaw: 0.9, pitch: -0.06 };
   let moveTo = null, lookTo = null;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+
+  /* where to stand so something it.fit metres wide fills most of the screen without being cut off */
+  function standBack(it) {
+    const half = Math.tan(camera.fov * Math.PI / 360) * camera.aspect, vx = it.view.x - it.look.x, vz = it.view.z - it.look.z, far = Math.hypot(vx, vz);
+    const d = clamp(it.fit / (2 * half), far * 0.88, far * 1.08);
+    return { x: it.look.x + vx / far * d, z: it.look.z + vz / far * d };
+  }
 
   function select(key) {
     if (key === "remote") { setChannel(chIndex + 1, true); return; }
     if (key === "arcade" && arcadeScreen && GAMES.length) { enterArcade(); return; }
     const it = interactives.find((i) => i.key === key); if (!it) return;
-    moveTo = { x: it.view.x, z: it.view.z, force: true };
-    const dx = it.look.x - it.view.x, dy = it.look.y - EYE, dz = it.look.z - it.view.z;
+    const at = it.fit ? standBack(it) : it.view;
+    moveTo = { x: at.x, z: at.z, force: true };
+    const dx = it.look.x - at.x, dy = it.look.y - EYE, dz = it.look.z - at.z;
     lookTo = { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
     if (reduceMotion) { state.x = moveTo.x; state.z = moveTo.z; state.yaw = lookTo.yaw; state.pitch = lookTo.pitch; moveTo = lookTo = null; }
     openCard(key);
@@ -921,11 +951,18 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   window.addEventListener("keyup", (e) => { if (MOVE[e.code]) keys[MOVE[e.code]] = false; });
   window.addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
 
-  /* ---------- resize ---------- */
+  /* ---------- lens and resize ----------
+     A wide lens shows more of the room but stretches whatever is near the edge of the picture, so things seem to
+     swell as you turn. This keeps the long side of the screen to about what your eyes take in without noticing:
+     62 degrees top to bottom on a phone (a little more on very tall ones), 82 side to side on a computer. */
+  function lens(w, h) {
+    const rad = Math.PI / 180, across = (deg) => 2 * Math.atan(Math.tan(deg * rad / 2) * h / w) / rad;   // side-to-side angle to top-to-bottom
+    return w < h ? Math.min(70, Math.max(62, across(37))) : Math.min(58, across(82));
+  }
   function resize() {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
-    camera.aspect = w / h; camera.fov = w < h ? 76 : 64; camera.updateProjectionMatrix();
+    camera.aspect = w / h; camera.fov = lens(w, h); camera.updateProjectionMatrix();
   }
   window.addEventListener("resize", resize); resize();
 
