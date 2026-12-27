@@ -420,25 +420,159 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   const sheet = (name) => new Promise((res, rej) => texLoader.load(MODEL + name + (LITE ? "-1k" : "-2k") + ".jpg", (t) => {
     t.flipY = false; t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(LITE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()); step(); res(t);
   }, undefined, rej));
+
+  /* ---------- fine surface detail (triplanar) ----------
+     The baked sheets hold the room's color and light, but one pixel of them covers several millimetres, so
+     fabric, wood, rug and paint go smooth up close. This lays a small repeating grain over them. It is placed
+     by where a surface sits in the room, looked up from three sides and blended by which way the surface faces,
+     so it never stretches or shows a seam. It only nudges the baked color up and down around its own value, and
+     it fades to nothing with distance. The grain is drawn here at load. detail-full/lite.json (model-src/detail.py)
+     says what each part of the model is made of. Lite looks up one side instead of three, from a smaller picture. */
+  const DETAIL = [        // grain: 0 wood, 1 weave, 2 paint, 3 pile;  size of one repeat in metres along, across;  strength
+    [0, 1, 1, 0],             //  0 nothing: metal, glass, screens, prints, leaves
+    [0, 0.64, 0.16, 0.30],    //  1 walnut
+    [0, 0.64, 0.16, 0.42],    //  2 slat wall
+    [1, 0.17, 0.17, 0.46],    //  3 sofa and headboard
+    [1, 0.115, 0.115, 0.17],  //  4 linen and cotton
+    [3, 0.10, 0.10, 0.15],    //  5 velvet
+    [3, 0.30, 0.30, 0.34],    //  6 knits
+    [3, 0.26, 0.26, 0.26],    //  7 rug
+    [2, 0.36, 0.36, 0.085],   //  8 painted walls and ceiling
+    [2, 0.11, 0.11, 0.15],    //  9 powder-coated metal and textured plastic
+    [1, 0.07, 0.07, 0.12],    // 10 cloth book covers
+    [0, 0.80, 0.20, 0.26]     // 11 oak floor
+  ];
+  function grainTexture(N) {
+    const TAU = Math.PI * 2, out = new Uint8Array(N * N * 4), h = new Float32Array(N * N), g = new Float32Array(N * N);
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    /* repeating smooth noise, px by py cells, added into h */
+    function noise(px, py, amp, warp) {
+      px = Math.min(px, N / 2); py = Math.min(py, N / 2);
+      const L = new Float32Array(px * py); for (let i = 0; i < L.length; i++) L[i] = rnd() - 0.5;
+      const s = (t) => t * t * (3 - 2 * t);
+      for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
+        const u = x / N * px, v = (y / N + (warp ? warp[i] : 0) + 1) * py, x0 = u | 0, y0 = v | 0, fx = s(u - x0), fy = s(v - y0);
+        const a = (y0 % py) * px, b = ((y0 + 1) % py) * px, c = x0 % px, d = (x0 + 1) % px;
+        h[i] += amp * ((L[a + c] * (1 - fx) + L[a + d] * fx) * (1 - fy) + (L[b + c] * (1 - fx) + L[b + d] * fx) * fy);
+      }
+    }
+    /* light the bumps from one side, then centre on 0.5 so the baked color keeps its brightness */
+    function store(ch, relief, spread) {
+      let m = 0, d = 0;
+      for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
+        const e = relief ? h[y * N + (x + 1) % N] - h[y * N + (x + N - 1) % N] + h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x] : 0;
+        g[i] = h[i] + relief * e; m += g[i];
+      }
+      m /= N * N; for (let i = 0; i < g.length; i++) d += (g[i] - m) * (g[i] - m);
+      d = spread / Math.sqrt(d / g.length);
+      for (let i = 0; i < g.length; i++) out[i * 4 + ch] = Math.max(0, Math.min(255, 128 + 255 * (g[i] - m) * d));
+      h.fill(0);
+    }
+    /* wood: long fibres that wander a little, and short dark pores */
+    noise(3, 5, 0.03); noise(6, 9, 0.012); const wander = h.slice(); h.fill(0);
+    noise(4, 40, 0.8, wander); noise(8, 110, 0.9, wander); noise(24, 256, 0.6, wander);
+    for (let k = 0; k < N * 3; k++) {
+      const x0 = rnd() * N | 0, y0 = rnd() * N | 0, len = N * (0.008 + 0.03 * rnd()), dark = 0.35 + 0.6 * rnd();
+      for (let j = 0; j < len; j++) h[((y0 + Math.round((wander[y0 * N + x0] - wander[y0 * N + (x0 + j) % N]) * N) + N) % N) * N + (x0 + j) % N] -= dark * Math.sin(Math.PI * (j + 0.5) / len);
+    }
+    store(0, 0, 0.17);
+    /* weave: threads going over and under each other, no two quite the same */
+    const T = 64, warpT = [], weftT = []; for (let i = 0; i < T; i++) { warpT.push(rnd() - 0.5); weftT.push(rnd() - 0.5); }
+    noise(10, 10, 0.5); noise(128, 128, 0.35);
+    for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
+      const u = (x + 0.5) / N * T, v = (y + 0.5) / N * T, a = u | 0, b = v | 0, over = (a + b) & 1, fu = u - a - 0.5, fv = v - b - 0.5;
+      const across = over ? fu : fv, along = over ? fv : fu;
+      h[i] += Math.cos(across * Math.PI) * (0.65 + 0.35 * Math.cos(along * Math.PI)) * 1.5 + (over ? warpT[a] : weftT[b]) * 0.7;
+    }
+    store(1, 0.35, 0.17);
+    /* paint: the soft orange-peel a roller leaves */
+    noise(56, 56, 1); noise(100, 100, 0.7); noise(200, 200, 0.25);
+    store(2, 1.6, 0.17);
+    /* pile: packed tufts with loose fibres on top */
+    const Q = 40, jx = [], jy = [], jh = []; for (let i = 0; i < Q * Q; i++) { jx.push(rnd()); jy.push(rnd()); jh.push(rnd()); }
+    for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
+      const u = x / N * Q, v = y / N * Q, a = u | 0, b = v | 0; let best = 9, hi = 0;
+      for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) {
+        const k = ((b + q + Q) % Q) * Q + (a + p + Q) % Q, dx = a + p + jx[k] - u, dy = b + q + jy[k] - v, d = dx * dx + dy * dy;
+        if (d < best) { best = d; hi = jh[k]; }
+      }
+      h[i] = 0.55 * Math.exp(-2.6 * best) + 0.22 * hi;
+    }
+    noise(6, 6, 0.2); noise(90, 90, 0.75); noise(170, 170, 0.75); noise(256, 256, 0.5);
+    store(3, 0.45, 0.17);
+    const t = new THREE.DataTexture(out, N, N, THREE.RGBAFormat);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true; t.anisotropy = Math.min(LITE ? 1 : 2, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true;
+    return t;
+  }
+  let grain = null;
+  /* gives one mesh of the model its grain; the mesh keeps its plain baked look if the list doesn't fit it */
+  function addDetail(mesh, info) {
+    const geo = mesh.geometry, runs = info && info.meshes[mesh.name];
+    if (!grain || !runs || runs[0] !== geo.attributes.position.count) return;
+    const a = new Int8Array(runs[0] * 4); let at = 0, any = false;
+    for (let r = 1; r < runs.length; r += 2) {              // [part, how many vertices] pairs
+      const p = info.parts[runs[r]]; any = any || p[0] > 0;
+      for (let i = 0; i < runs[r + 1]; i++, at += 4) { a[at] = p[0]; a[at + 1] = p[1]; a[at + 2] = p[2]; a[at + 3] = (runs[r] * 37) % 120; }
+    }
+    if (!any) return;
+    geo.setAttribute("detail", new THREE.BufferAttribute(a, 4));
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    mesh.material.onBeforeCompile = (sh) => {
+      sh.uniforms.grainMap = { value: grain };
+      sh.uniforms.grainKinds = { value: DETAIL.map((k) => new THREE.Vector4(k[0], k[1], k[2], k[3])) };
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
+        attribute vec4 detail;                                    // material, grain direction, turn in degrees, offset
+        uniform vec4 grainKinds[${DETAIL.length}];
+        varying vec3 vGrainP; varying vec3 vGrainN; varying vec4 vGrainMix;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec4 gk = grainKinds[int(detail.x + 0.5)];
+        vec3 gp = (modelMatrix * vec4(position, 1.0)).xyz, gn = mat3(modelMatrix) * normal;
+        float gc = cos(radians(detail.z)), gs = sin(radians(detail.z));       // line up with furniture that stands at an angle
+        gp.xz = vec2(gc * gp.x - gs * gp.z, gs * gp.x + gc * gp.z);
+        gn.xz = vec2(gc * gn.x - gs * gn.z, gs * gn.x + gc * gn.z);
+        if (detail.y > 1.5) { gp = gp.zyx; gn = gn.zyx; } else if (detail.y > 0.5) { gp = gp.yxz; gn = gn.yxz; }   // x now runs along the grain
+        vGrainP = gp / gk.yzz + detail.w * vec3(0.37, 0.61, 0.23);
+        vGrainN = gn;
+        vGrainMix = 2.0 * gk.w * vec4(equal(vec4(gk.x), vec4(0.0, 1.0, 2.0, 3.0)));`);
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        uniform sampler2D grainMap;
+        varying vec3 vGrainP; varying vec3 vGrainN; varying vec4 vGrainMix;`)
+        .replace("#include <map_fragment>", `#include <map_fragment>
+        vec3 gw = abs(normalize(vGrainN));
+        ${LITE ? `
+        vec2 guv = gw.y >= max(gw.x, gw.z) ? vGrainP.xz : (gw.z > gw.x ? vGrainP.xy : vGrainP.yz);
+        vec4 gd = texture2D(grainMap, guv);` : `
+        gw *= gw * gw; gw *= gw; gw /= gw.x + gw.y + gw.z;
+        vec4 gd = vec4(0.0);                                      // flat surfaces only need the one side they face
+        if (gw.x > 0.004) gd += texture2D(grainMap, vGrainP.yz) * gw.x;
+        if (gw.y > 0.004) gd += texture2D(grainMap, vGrainP.xz) * gw.y;
+        if (gw.z > 0.004) gd += texture2D(grainMap, vGrainP.xy) * gw.z;`}
+        diffuseColor.rgb *= 1.0 + dot(gd - 0.5, vGrainMix);`);
+    };
+  }
+
   const gltfLoader = new THREE.GLTFLoader();
   if (window.MeshoptDecoder) gltfLoader.setMeshoptDecoder(window.MeshoptDecoder);
   Promise.all([
     new Promise((res, rej) => gltfLoader.load(MODEL + "studio-" + quality + ".glb", (g) => { step(); res(g); }, undefined, rej)),
     fetch(MODEL + "meta.json").then((r) => { if (!r.ok) throw new Error("meta"); step(); return r.json(); }),
-    Promise.all(SHEETS.map(sheet))
+    Promise.all(SHEETS.map(sheet)),
+    fetch(MODEL + "detail-" + quality + ".json").then((r) => r.ok ? r.json() : null).catch(() => null)   // the room still opens without it
   ]).then((r) => {
     const T = {}; SHEETS.forEach((n, i) => { T[n] = r[2][i]; });
-    boot(r[0], r[1], T);
+    if (r[3]) grain = grainTexture(LITE ? 256 : 512);
+    boot(r[0], r[1], T, r[3]);
     const ld = $("loading"); ld.classList.add("out"); setTimeout(() => { ld.hidden = true; }, 450);
   }).catch((err) => { $("loading").hidden = true; $("fallback").hidden = false; if (window.console) console.error(err); });
 
-  function boot(gltf, meta, T) {
+  function boot(gltf, meta, T, detail) {
   const dyn = {};
   scene.add(gltf.scene);
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     const m = o.name.match(/^(?:full|lite)_([a-z]+)/);
-    if (m && T[m[1]]) { o.material = new THREE.MeshBasicMaterial({ map: T[m[1]] }); return; }
+    if (m && T[m[1]]) { o.material = new THREE.MeshBasicMaterial({ map: T[m[1]] }); addDetail(o, detail); return; }
     dyn[o.name] = o;
   });
   const S = {};                                           // each live screen's four corners in the room

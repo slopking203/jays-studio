@@ -11,3 +11,11 @@ The room in `/studio/` is a baked model: the lighting is rendered once and paint
    `<name>-2k.jpg` and a half-size `<name>-1k.jpg`, and copy everything into `../model/`.
 
 `build.py --view hero` renders a still of the corner cutaway.
+
+## Fine surface detail (triplanar)
+
+The page lays a small repeating grain (wood, weave, paint, pile) over the baked sheets, placed by position in the
+room. `detail-full.json` and `detail-lite.json` say what each part of the model is made of. After any new `.glb`,
+make them again: `node detail-dump.js ../model geo`, then `python detail.py geo ../model` (needs numpy). If the
+vertex counts don't match, the page just shows the plain baked room. Strengths and sizes are the `DETAIL` table in
+`../index.html`.
