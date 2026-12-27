@@ -146,10 +146,11 @@
   .tvplayer[hidden] { display: none; }
   .tvplayer iframe { width: 100%; height: 100%; border: 0; display: block; }
   /* TikTok on the phone screen: TikTok's profile embed laid out at phone width, then scaled down onto the 3D phone */
-  .phoneplayer { position: fixed; z-index: 1; left: 0; top: 0; width: 0; height: 0; overflow: hidden; background: #000; border-radius: 4px; }
+  .phoneplayer { position: fixed; z-index: 1; left: 0; top: 0; width: 324px; height: 0; overflow: hidden; background: #000; border-radius: 14px; transform-origin: 0 0; }
   .phoneplayer[hidden] { display: none; }
   .phoneplayer .in { width: 324px; transform-origin: 0 0; overflow: hidden; background: #fff; }
   .phoneplayer .in iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .phoneplayer .off { position: absolute; inset: 0; background: #000; pointer-events: none; }   /* the screen going dark from the side */
   /* A game played on the arcade cabinet's screen. The shield stops stray drags from turning the room while you play. */
   .gameshield { position: fixed; inset: 0; z-index: 3; background: rgba(0,0,0,0.35); }
   .gameplayer { position: fixed; z-index: 4; left: 0; top: 0; width: 0; height: 0; background: #000; border-radius: 4px; box-shadow: 0 0 0 2px rgba(255,200,87,0.35), 0 20px 60px rgba(0,0,0,0.6); }
@@ -212,7 +213,7 @@
 </div>
 <div id="labels"></div>
 <div class="tvplayer" id="tvPlayer" hidden></div>
-<div class="phoneplayer" id="phonePlayer" hidden><div class="in" id="phoneIn"></div></div>
+<div class="phoneplayer" id="phonePlayer" hidden><div class="in" id="phoneIn"></div><div class="off" id="phoneOff"></div></div>
 <div class="gameshield" id="gameShield" hidden></div>
 <div class="gameplayer" id="gamePlayer" hidden></div>
 <div class="gamebar" id="gameBar" hidden><span class="name" id="gameName"></span><button class="btn" id="gameMenu" type="button" hidden>Games</button><button class="btn" id="gameFull" type="button" hidden>Full screen</button><button class="btn" id="gameExit" type="button">Exit game</button></div>
@@ -1001,13 +1002,25 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   }
 
   /* ---------- TikTok over the phone screen ----------
-     Like the TV, the TikTok page stays on the phone screen whenever it is in view.
-     TikTok's profile embed needs about 300px of width, so it is laid out at
-     phone width and scaled down to the screen. */
-  const phoneBox = $("phonePlayer"), phoneIn = $("phoneIn");
+     The TikTok page stays on the phone screen whenever it is in view. It is laid out at phone width
+     (TikTok's profile embed needs about 300px), then drawn in perspective onto the screen's four corners,
+     so it tilts with the phone. Like a real screen it dims from the side: full up to 45 degrees off
+     straight-on, black by 65, and nothing from behind. */
+  const phoneBox = $("phonePlayer"), phoneIn = $("phoneIn"), phoneOff = $("phoneOff");
   const TT = (LINKS.phone && LINKS.phone.url) || "", TT_HANDLE = (TT.match(/@([\w.]+)/) || [])[1] || "";
   let phoneOn = false;
   const phoneCorners = S.screen_phone;
+  const phoneNormal = phoneCorners[1].clone().sub(phoneCorners[0]).cross(phoneCorners[3].clone().sub(phoneCorners[0])).normalize();
+  const PHONE_W = 324, PHONE_H = Math.round(PHONE_W * phoneCorners[3].distanceTo(phoneCorners[0]) / phoneCorners[1].distanceTo(phoneCorners[0]));
+  /* CSS matrix3d that draws a w by h box onto four points on screen: top left, top right, bottom right, bottom left */
+  function onto(w, h, p) {
+    const [a, b, c, d] = p, dx1 = b[0] - c[0], dx2 = d[0] - c[0], dy1 = b[1] - c[1], dy2 = d[1] - c[1];
+    const sx = a[0] - b[0] + c[0] - d[0], sy = a[1] - b[1] + c[1] - d[1], det = dx1 * dy2 - dx2 * dy1;
+    if (Math.abs(det) < 1e-6) return "";
+    const g = (sx * dy2 - dx2 * sy) / det, k = (dx1 * sy - sx * dy1) / det;
+    return "matrix3d(" + [(b[0] - a[0] + g * b[0]) / w, (b[1] - a[1] + g * b[1]) / w, 0, g / w,
+      (d[0] - a[0] + k * d[0]) / h, (d[1] - a[1] + k * d[1]) / h, 0, k / h, 0, 0, 1, 0, a[0], a[1], 0, 1].map((n) => n.toFixed(8)).join(",") + ")";
+  }
   const pv = new THREE.Vector3();
   function loadTikTok() {
     // TikTok's own profile embed page in a frame. It shows on browsers that block TikTok's embed.js script.
@@ -1035,22 +1048,22 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   function updatePhonePlayer(w, h) {
     const want = TT_HANDLE && phoneScreen;
     if (!want) { phoneBox.hidden = true; return; }
-    if (!phoneOn) { loadTikTok(); phoneOn = true; }
+    if (!phoneOn) { loadTikTok(); phoneOn = true; phoneBox.style.height = phoneIn.style.height = PHONE_H + "px"; }
     phoneBox.style.pointerEvents = cardKey === "phone" ? "auto" : "none";
+    pv.copy(camera.position).sub(phoneCenter).normalize();
+    const facing = pv.dot(phoneNormal), t = clamp((facing - 0.42) / (0.71 - 0.42), 0, 1), lit = t * t * (3 - 2 * t);
+    phoneScreen.material.color.setScalar(lit);                       // the screen in the model dims with it
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, behind = false;
-    for (const c of phoneCorners) {
+    const at = phoneCorners.map((c) => {                             // bottom left, bottom right, top right, top left
       pv.copy(c).project(camera); if (pv.z > 1 || pv.z < -1) behind = true;
       const sx = (pv.x * 0.5 + 0.5) * w, sy = (-pv.y * 0.5 + 0.5) * h;
       x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-    }
-    const off = behind || x1 < 0 || y1 < 0 || x0 > w || y0 > h || x1 - x0 < 6 || phoneHidden();
-    phoneBox.hidden = false; phoneBox.style.visibility = off ? "hidden" : "visible";
-    if (!off) {
-      const bw = x1 - x0, bh = y1 - y0, k = bw / 324;
-      phoneBox.style.transform = "translate(" + x0.toFixed(1) + "px," + y0.toFixed(1) + "px)";
-      phoneBox.style.width = bw.toFixed(1) + "px"; phoneBox.style.height = bh.toFixed(1) + "px";
-      phoneIn.style.height = (bh / k).toFixed(1) + "px"; phoneIn.style.transform = "scale(" + k.toFixed(4) + ")";
-    }
+      return [sx, sy];
+    });
+    const off = lit < 0.01 || behind || x1 < 0 || y1 < 0 || x0 > w || y0 > h || y1 - y0 < 12 || phoneHidden();
+    const place = off ? "" : onto(PHONE_W, PHONE_H, [at[3], at[2], at[1], at[0]]);
+    phoneBox.hidden = false; phoneBox.style.visibility = place ? "visible" : "hidden";
+    if (place) { phoneBox.style.transform = place; phoneOff.style.opacity = (1 - lit).toFixed(3); }
   }
 
   /* ---------- the arcade cabinet ----------
