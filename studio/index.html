@@ -257,6 +257,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
+<script src="cat.js"></script>
 <script>
 /* ============================================================
    Content lives in site-data.js, shared with the 2D site.
@@ -1346,10 +1347,14 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   }
   const GAME_W = 960;   // width each game is laid out at inside the cabinet before it is shrunk to fit
 
+  /* ---------- the cat (cat.js): lives its own life, never blocks you or a tap ---------- */
+  const cat = window.StudioCat && StudioCat.add({ scene, camera, renderer, lite: LITE, still: reduceMotion, visitor: () => state });
+
   /* ---------- loop ---------- */
   const v = new THREE.Vector3(); let last = performance.now(); const perf = { n: 0, t: 0 };
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (cat) cat.tick(dt);
 
     const ox = state.x, oz = state.z, forced = !!(moveTo && moveTo.force);
     const f = (keys.f ? 1 : 0) - (keys.b ? 1 : 0), s = (keys.r ? 1 : 0) - (keys.l ? 1 : 0);
