@@ -493,7 +493,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   const BOUNDS = { x0: 0.3, x1: 9.45, z0: -6.1, z1: -0.3 };
   const HIGH = 2.743, WALL_X = [5.64, 5.754], WALL_Z = [-4.074, -3.96];
   const ROOMS = {
-    living: { sheets: ["lfloor", "lshell", "lbig", "lkit", "lprops"], lo: [0, 0, -6.4], hi: [5.64, HIGH, 0] },
+    living: { sheets: ["lfloor", "lshell", "lreal", "lbig", "lkit", "lprops"], lo: [0, 0, -6.4], hi: [5.64, HIGH, 0] },
     bedroom: { sheets: ["bfloor", "bshell", "bbig", "bprops"], lo: [5.754, 0, -3.96], hi: [9.75, HIGH, 0], door: [-3.464, -2.55], says: "Opening the bedroom…" },
     bath: { sheets: ["tshell", "tbig"], lo: [5.754, 0, -6.4], hi: [8.3, HIGH, -4.074], door: [-5.664, -4.80], says: "Opening the bathroom…" }
   };

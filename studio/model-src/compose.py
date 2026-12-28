@@ -12,9 +12,16 @@ from grade import grade  # noqa: E402
 EXPOSURE = 1.0
 
 
-def clean(a):
+def clean(a, k=None):
     """Blender's own denoiser on a plain picture: a glowing card, photographed square on."""
-    n = a.shape[0]; k = 1 / max(1e-6, float(np.percentile(a, 99.5))); bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
+    n = a.shape[0]; k = k or 1 / max(1e-6, float(np.percentile(a[::2, ::2], 99.5)))
+    if n > 2048:                                                     # a big sheet in four overlapping quarters, or memory runs out
+        h, o = n // 2, 64; out = np.empty_like(a)
+        for y in (0, h):
+            for x in (0, h):
+                y0, x0 = min(max(0, y - o), n - h - o), min(max(0, x - o), n - h - o); q = clean(a[y0:y0 + h + o, x0:x0 + h + o], k); out[y:y + h, x:x + h] = q[y - y0:y - y0 + h, x - x0:x - x0 + h]
+        return out
+    bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
     im = bpy.data.images.new("in", n, n, alpha=False, float_buffer=True); b = np.ones((n, n, 4), np.float32); b[..., :3] = np.clip(a * k, 0, 40)[::-1]; im.pixels.foreach_set(b.ravel()); im.update()
     me = bpy.data.meshes.new("card"); me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)]); uv = me.uv_layers.new(name="u")
     for i, q in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))): uv.data[i].uv = q

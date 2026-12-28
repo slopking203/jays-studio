@@ -412,11 +412,9 @@
      down: the same for leaving. does: what it does there. Add, move or delete lines freely. */
   const SPOTS = [
     { name: "sofa seat", at: [3.16, -1.72], y: .470, face: [0, PI], up: [[2.60, -1.74], [3.14, -1.72]], down: [[3.12, -1.72], [2.58, -1.76]], does: ["curl", "side", "loaf"] },
-    { name: "sofa arm", at: [3.24, -1.00], y: .612, face: [-PI / 2], up: [[3.62, -.48], [3.32, -1.00]], down: [[3.16, -1.00], [2.66, -.60]], does: ["loaf", "lie"] },
-    { name: "green pouf", at: [2.16, -.98], y: .297, face: [0, -PI / 2, PI], up: [[2.64, -.66], [2.18, -.97]], down: [[2.14, -.97], [1.60, -.86]], does: ["curl", "sit"] },
+    { name: "green ottoman", at: [2.16, -.98], y: .400, face: [0, -PI / 2, PI], up: [[2.64, -.66], [2.18, -.97]], down: [[2.14, -.97], [1.60, -.86]], does: ["curl", "sit"] },
     { name: "bench under the window", at: [1.42, -.29], y: .456, face: [PI, PI / 2, -PI / 2], up: [[1.46, -.98], [1.42, -.32]], down: [[1.42, -.32], [1.22, -1.00]], does: ["lie", "loaf", "sit"] },
     { name: "foot of the bed", at: [8.03, -1.95], y: .600, face: [0, -PI / 2, PI], up: [[7.18, -2.14], [7.86, -2.06]], down: [[7.86, -1.98], [7.18, -2.20]], does: ["curl", "side", "doze"] },
-    { name: "desk chair", at: [6.71, -1.10], y: .508, face: [-PI / 2, 0, PI], up: [[6.76, -1.80], [6.71, -1.14]], down: [[6.71, -1.14], [6.78, -1.82]], does: ["curl", "loaf"] },
     { name: "rug by the sofa", at: [2.55, -2.20], y: .016, face: [0, PI], does: ["side", "loaf", "sit"] },
     { name: "sunny floor by the TV", at: [1.02, -2.06], y: 0, face: [0, PI], does: ["side", "sit"] },
     { name: "sunny floor in the bedroom", at: [7.12, -2.52], y: 0, face: [0, -PI / 2], does: ["side", "loaf"] },
@@ -424,7 +422,7 @@
     { name: "by the fridge", at: [.66, -5.24], y: 0, face: [PI, PI / 2], does: ["sit"] },
     { name: "bath mat", at: [7.38, -5.32], y: .028, face: [-PI / 2, PI / 2], does: ["loaf", "side"] }
   ];
-  const START = { at: [2.75, -3.46], yaw: 2.45, first: 1 };   // it is sitting here when the room opens, in view of the front door, and then makes for the sofa arm
+  const START = { at: [2.75, -3.46], yaw: 2.45, first: 0 };   // it is sitting here when the room opens, in view of the front door, and then makes for the sofa seat
   const RUGS = [[1.15, 3.588, -3.525, -.475, .016], [4.50, 5.31, -6.20, -5.70, .013], [6.976, 7.802, -5.584, -5.056, .028]];   // the rug, the door mat, the bath mat, and how thick they are
   const rugAt = (x, z) => { for (const r of RUGS) if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) return r[4]; return 0; };
 
@@ -494,7 +492,7 @@
       }
     }
     function* asleep() {                                       // for visitors who ask for less motion: one nap, no walking
-      const s = SPOTS[o.spot === undefined ? 2 : o.spot]; cat.x = s.at[0]; cat.z = s.at[1]; cat.y = level = s.y; cat.yaw = s.face[0]; cat.p.set(CURL); cat.settle[2] = 1; cat.place_ = s.name; cat.doing = "curl"; for (;;) yield;
+      const s = SPOTS[o.spot === undefined ? 1 : o.spot]; cat.x = s.at[0]; cat.z = s.at[1]; cat.y = level = s.y; cat.yaw = s.face[0]; cat.p.set(CURL); cat.settle[2] = 1; cat.place_ = s.name; cat.doing = "curl"; for (;;) yield;
     }
     return { life, asleep, go, rest, groom, stand: STAND, stretch: STRETCH, hopUp, hopDown, rise, spots: SPOTS, pose: POSE, setLevel: (y) => { level = y; } };
   }

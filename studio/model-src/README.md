@@ -6,6 +6,11 @@ so the page only has to show them. All sizes are real, in metres.
 1. `pip install bpy numpy pillow` (Blender as a Python module, 5.x) and `npm i meshoptimizer@0.18.1`.
 2. `plan.py` holds the floor plan. `rooms.py` builds walls, doors, windows, kitchen and bathroom, `furniture.py` everything
    that stands in them, `build.py` the materials and the light. `python build.py --view living,bed --wear 1` renders a quick look.
+   Most of the furniture, the plants and the small things are real models: `python real.py fetch` downloads them into `real/` (not kept in
+   the repo), and `real.py` says which simple piece each one replaces (`GONE`) and where it stands (`apply`). `REAL=0 python build.py ...` shows the
+   room without them. They are all by [Poly Haven](https://polyhaven.com), CC0, in the web-sized copies from
+   [real-3d-models](https://github.com/ChrisWu132/real-3d-models). Leaves are cut along their outline, since the sheets have no see-through.
+   The living room's real furniture has a sheet of its own, `lreal`.
 3. `wear.py` adds the scratches, dents, dust, stains and worn edges, by material and by how each thing is used. The creases in
    cushions and bedding are simulated cloth: `python folds.py` makes them again into `folds/`.
    Blankets, pillows and towels then come to rest on the real furniture: `python settle.py bed.pillows bed.duvet bed.throw bed.cushions
@@ -14,6 +19,8 @@ so the page only has to show them. All sizes are real, in metres.
    in the room and leaves out cloth nobody can see. This runs here, never on the page. Run it again after moving what they lie on.
    `overhead.py` holds the ceiling lights and how far daylight and lamps step back. `WEAR` in `wear.py` says how worn everything looks.
 4. `python bake.py --stage prep`, then `--stage bake` (about an hour), then `--stage export`. Run `python art.py web` after every prep (arcade sign and laptop picture).
+   Then `python touch.py web` puts right three small things the bake gets wrong (chessboard, hanging globes, wine bottles). Once per bake.
+   Don't run `--stage prep` again between a bake and its export: some sheets come out packed in another order, and the pictures no longer fit.
 5. `python compose.py web` cleans the light, applies the grade (`grade.py`) and writes the sheets, Full and half-size Lite.
 - `repaint.py`: paints one material again without baking the whole room, e.g. `python repaint.py Brass 64 tbig`, then `compose.py web tbig`.
 6. `node pack.js web/plain web/model` shrinks the models. Copy `web/model/*` and `web/meta.json` into `../model/`.

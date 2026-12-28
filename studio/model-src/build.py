@@ -67,7 +67,7 @@ def cam(sc, loc, target, lens):
 
 
 VIEWS = {"start": ((4.9, 6.0, 1.55), (3.1, 2.2, 1.0), 20), "living": ((5.3, 1.7, 1.55), (0.5, 2.6, 0.95), 20), "tvside": ((0.7, 3.2, 1.55), (4.2, 1.0, 0.7), 20), "kitchen": ((4.3, 3.2, 1.55), (1.5, 6.4, 1.05), 20), "sink": ((3.0, 5.0, 1.55), (2.4, 6.4, 1.0), 20),
-         "bed": ((6.1, 3.3, 1.55), (9.2, 1.4, 0.8), 20), "desk": ((8.0, 2.95, 1.55), (5.9, 0.9, 1.0), 20), "bath": ((5.95, 5.3, 1.55), (8.0, 5.0, 0.75), 18), "vanity": ((7.6, 5.4, 1.55), (6.3, 4.2, 1.0), 19), "door": ((3.6, 3.7, 1.55), (6.2, 3.2, 1.2), 22), "arcade": ((3.4, 4.3, 1.55), (5.6, 3.9, 1.0), 22), "tripod": ((4.75, 2.3, 1.55), (5.2, .4, 1.0), 22)}
+         "bed": ((6.1, 3.3, 1.55), (9.2, 1.4, 0.8), 20), "desk": ((8.0, 2.95, 1.55), (5.9, 0.9, 1.0), 20), "bath": ((5.95, 5.3, 1.55), (8.0, 5.0, 0.75), 18), "vanity": ((7.6, 5.4, 1.55), (6.3, 4.2, 1.0), 19), "door": ((3.6, 3.7, 1.55), (6.2, 3.2, 1.2), 22), "arcade": ((3.4, 4.3, 1.55), (5.6, 3.9, 1.0), 22), "shelf": ((1.9, 3.3, 1.45), (0.2, 3.7, 1.25), 26), "sofafront": ((1.0, 2.0, 1.45), (3.4, 2.0, .5), 24), "wallright": ((3.9, 2.6, 1.55), (5.64, 1.5, 1.3), 20), "island": ((3.4, 3.4, 1.5), (2.1, 4.4, .95), 26), "nightstand": ((8.2, 3.5, 1.5), (9.5, 2.9, .6), 26), "shelves": ((7.3, 1.2, 1.55), (5.8, 1.15, 1.35), 26), "counter": ((2.4, 5.2, 1.5), (2.2, 6.4, 1.0), 20), "art": ((1.8, 3.2, 1.6), (0, 3.7, 1.9), 26), "chair": ((7.3, 2.6, 1.3), (6.3, 1.1, .5), 26), "duck": ((6.4, 5.4, 1.4), (7.2, 5.9, .5), 24), "tripod": ((4.75, 2.3, 1.55), (5.2, .4, 1.0), 22)}
 
 
 def render_settings(sc, res, samples, aspect=1.5):
@@ -79,7 +79,10 @@ def render_settings(sc, res, samples, aspect=1.5):
 def build_all(wear=True, **k):
     bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; M = materials()
     import furniture, rooms
-    slat_wall(M); furniture.build(M); rooms.build(M); lighting(sc, **k)
+    slat_wall(M); furniture.build(M); rooms.build(M)
+    if os.environ.get("REAL") != "0":          # REAL=0 leaves out the real models, for comparing
+        import real; real.apply(sc, M)
+    lighting(sc, **k)
     if os.environ.get("OVERHEAD") != "0":      # OVERHEAD=0 draws the old daylight, for comparing
         import overhead; overhead.apply(sc, M)
     if wear:

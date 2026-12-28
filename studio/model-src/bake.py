@@ -21,17 +21,20 @@ DYNAMIC = {"TV.Screen": "screen_tv", "Tripod.PhoneScreen": "screen_phone", "Arca
 MOVING = {"Arcade.Stick": "stick", "Arcade.StickBall": "stick", **{"Arcade.Btn%d" % i: "btn%d" % i for i in range(6)}}
 # which sheet a thing is painted on. First letter: l living side, b bedroom, t bathroom
 SHEET = [("LivingFloor.", "lfloor"), ("BedroomFloor.", "bfloor"), ("LivingShell.", "lshell"), ("BedroomShell.", "bshell"), ("BathShell.", "tshell"), ("BathFloor.", "tshell"), ("Surround.", "tshell"),
-         *[(k + ".", "lbig") for k in ("Rug", "Sofa", "Console", "CoffeeTable", "Bookshelf", "Arcade", "SlatWall", "SofaConsole", "TV", "Pouf")],
+         *[(k + ".", "lreal") for k in ("Sofa", "Console", "CoffeeTable", "Bookshelf", "Pouf")], *[(k + ".", "lbig") for k in ("Rug", "Arcade", "SlatWall", "SofaConsole", "TV")],
          *[(k + ".", "lkit") for k in ("Cabinets", "Counter", "Sink", "Splash", "Uppers", "Range", "Dishwasher", "Fridge", "Island", "Stool0", "Stool1", "LivingDoor")],
          *[(k + ".", "bbig") for k in ("Bed", "Desk", "Nightstand", "Chair", "BedroomDoor", "BedroomCloset")],
          *[(k, "bprops") for k in ("Bedroom", "Laptop.", "Shelves.", "RubberPlant.", "Poster.")],
          *[(k, "tbig") for k in ("Bath", "Tub.", "Shower.", "Toilet.", "Vanity.", "Mirror.", "TowelShelf.", "HandTowel.")], ("", "lprops")]
-RES = {"lfloor": 1.0, "lshell": .5, "lbig": 1.0, "lkit": 1.0, "lprops": 1.0, "bfloor": .5, "bshell": .5, "bbig": 1.0, "bprops": .75, "tshell": .5, "tbig": 1.0}
-CLOSE = {"CoffeeTable.Top": 2.3, "Sofa.Seat": 1.7, "Sofa.Pillow": 1.7, "Sofa.BackCushion": 1.5, "SofaConsole.Top": 1.5, "Rug.": 0.8, "SlatWall.": 0.6, "Arcade.": 1.25, "Island.Top": 1.6, "Counter.": 1.5, "Desk.Top": 1.8, "Bed.Duvet": 1.3, "Bed.Pillow": 1.3, "Bed.Plinth": .4,
-         "Uppers.Body": .5, "Cabinets.Carcass": .3, "Fridge.Body": .6, "Dishwasher.Body": .2, "Range.Body": .4, "Shell.Ceiling": .55, "Vanity.Top": 1.6, "Ebook.": 1.6, "Laptop.": 1.5, "Bookshelf.Row": .8}
+RES = {"lfloor": 1.0, "lshell": .5, "lbig": 1.0, "lreal": 2.0, "lkit": 1.0, "lprops": 1.0, "bfloor": .5, "bshell": .5, "bbig": 1.0, "bprops": 1.0, "tshell": .5, "tbig": 1.0}
+CLOSE = {"CoffeeTable.R_chess": 2.0, "CoffeeTable.": 1.5, "Sofa.Cushion": 1.6, "Bookshelf.Row": 1.0, "Sofa.R_": 1.25, "Bookshelf.Rack": .7, "Console.R_modern": .8, "Console.R_g": 1.5, "Console.R_boombox": 1.5, "Plant": .8, "potted_plant_02": .7, "pachira": .7, "LivingClock.": 1.6, "LivingUke.": 1.5, "Desk.R_metal": .8, "SofaConsole.R_": 1.5, "SofaConsole.Top": 1.5, "Rug.": 0.8, "SlatWall.": 0.6, "Arcade.": 1.25, "Island.Top": 1.6, "Counter.": 1.5, "Desk.Top": 1.8, "Bed.Duvet": 1.3, "Bed.Pillow": 1.3, "Bed.Plinth": .4,
+         "Uppers.Body": .5, "Cabinets.Carcass": .3, "Fridge.Body": .6, "Dishwasher.Body": .2, "Range.Body": .4, "Shell.Ceiling": .55, "Vanity.Top": 1.6, "Ebook.": 1.6, "Laptop.": 1.5}
 # what the page's fine grain should draw on each material: 0 nothing ... see DETAIL in ../index.html
 KIND = [("Door Walnut", 1), ("Walnut", 1), ("Pale Oak", 1), ("Slat", 2), ("Sofa", 3), ("Headboard", 3), ("Linen", 4), ("Cotton", 4), ("Shade", 4), ("Velvet", 5), ("Knit", 6), ("Rug", 7), ("Coir", 7), ("Wicker", 3), ("Paint", 8), ("Powder", 9), ("Plastic", 9), ("Trim", 9), ("Baseboard", 9),
         ("Lacquer Gold", 15), ("Lacquer", 9), ("Book", 10), ("Oak Floor", 11), ("Brass", 15), ("Steel", 12), ("Aluminium", 12), ("Gloss", 13), ("Ceramic", 14), ("Tile", 14), ("Quartz", 14)]
+
+
+LOD = {}
 
 
 def sheet_of(n):
@@ -99,12 +102,27 @@ def unwrap(objs):
         o.data.uv_layers.active = o.data.uv_layers.new(name="LM")
     ed = lambda: (bpy.ops.object.mode_set(mode="EDIT"), bpy.ops.mesh.select_all(action="SELECT"), bpy.ops.uv.select_all(action="SELECT"))
     select_only(objs); bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=R(66), island_margin=0.0, area_weight=0.0, correct_aspect=False, scale_to_bounds=False); bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.uv.smart_project(angle_limit=R(66), island_margin=0.0, area_weight=0.0, correct_aspect=False, scale_to_bounds=False); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode="OBJECT")
+    def area(o, layer, k=None):                      # how much surface, and how much of the picture it covers
+        me = o.data; u = me.uv_layers[layer].data; w = q = 0.0
+        for p in me.polygons:
+            if k is not None and p.material_index != k: continue
+            c = [u[i].uv for i in p.loop_indices]; w += p.area; q += abs(sum(c[i - 1].x * c[i].y - c[i].x * c[i - 1].y for i in range(len(c)))) / 2
+        return w, q
+    rest = [area(o, "LM") for o in objs if o.name not in LOD]; dens = sum(q for w, q in rest) / max(1e-9, sum(w for w, q in rest)) if rest else .02
+    for o in objs:                                   # real models keep the layout their artist made: whole panels, not scraps, brought to the same sharpness as the rest. Parts that share a picture are pulled apart by the packing below
+        if o.name not in LOD: continue
+        me = o.data; src, dst = me.uv_layers["UVMap"].data, me.uv_layers["LM"].data
+        for k in range(len(me.materials)):
+            w, q = area(o, "UVMap", k); f = math.sqrt(dens * w / q) if q > 0 else 0
+            for p in me.polygons:
+                if p.material_index == k:
+                    for l in p.loop_indices: dst[l].uv = src[l].uv * f
     for o in objs:
         k = next((f for p, f in CLOSE.items() if p in o.name), 1.0)
         if k != 1.0:
             for l in o.data.uv_layers["LM"].data: l.uv = l.uv * k
-    ed(); bpy.ops.uv.pack_islands(rotate=True, margin=0.0026); bpy.ops.object.mode_set(mode="OBJECT")
+    ed(); bpy.ops.uv.pack_islands(rotate=True, margin=0.0016 if any(o.name in LOD for o in objs) else 0.0026, margin_method="FRACTION", shape_method="CONCAVE"); bpy.ops.object.mode_set(mode="OBJECT")
     for o, cs in kept.items():
         for v, c in zip(o.data.vertices, cs): v.co = c
 
@@ -147,12 +165,14 @@ def tris(o):
 
 def prep(outdir):
     import build
+    global LOD
+    from real import LOD                              # real models come at the weight Full shows them, and say how far Lite may go
     t = time.time(); sc, M = build.build_all(); build.render_settings(sc, 256, 16); bpy.context.view_layer.update()
     pieces = {}
     for o in sc.objects:
         if o.type not in ("MESH", "CURVE") or o.name.startswith("Block."): continue
         lo, hi = pieces.setdefault(o.name.split(".")[0], ([1e9] * 3, [-1e9] * 3))
-        for c in o.bound_box:
+        for c in ([v.co for v in o.data.vertices] if o.name in LOD else o.bound_box):      # a turned plant is much smaller than the box round it
             w = o.matrix_world @ Vector(c)
             for i in range(3): lo[i] = min(lo[i], w[i]); hi[i] = max(hi[i], w[i])
     objs = realize(sc); bpy.context.view_layer.update()
@@ -181,11 +201,12 @@ def prep(outdir):
     # lite: no bevels, anything round or soft thinned out. mid: what Full draws. full: what gets painted
     for o in static:
         n = len(o.data.polygons)
-        if n > 180 and o.name not in MOVING: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = (.10 if n > 3000 else .20 if n > 700 else .38) * thin_of(o.name)
+        if o.name in LOD: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = LOD[o.name][1]
+        elif n > 180 and o.name not in MOVING: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = (.10 if n > 3000 else .20 if n > 700 else .38) * thin_of(o.name)
     every("lite"); clear(); with_bevels(static)
     for o in static:
         n = len(o.data.polygons)
-        if n > 700 and o.name not in MOVING: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = (.30 if n > 3000 else .55) * thin_of(o.name)
+        if n > 700 and o.name not in LOD and o.name not in MOVING: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = (.30 if n > 3000 else .55) * thin_of(o.name)
     every("mid"); clear(); with_bevels(static); every("full"); mv = {}
     for o in static:
         if o.name in MOVING: mv.setdefault(MOVING[o.name], []).append(o)
