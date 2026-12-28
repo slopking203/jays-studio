@@ -196,7 +196,7 @@ def kitchen(M):
     def front(x0, x1, z0, z1, y=None, mat=None):
         y = yf + .010 if y is None else y; box(p, "Front", (x0 + .002, y, z0 + .002), (x1 - .002, y + .019, z1 - .002), mat or M.cabinet, bevel=.002)
     for x0, x1 in ((.945, 2.0), (3.372, 4.04)):
-        box(p, "Toe", (x0, yf + .09, 0), (x1, yf + .10, .105), M.powder, bevel=0); box(p, "Carcass", (x0, yf + .030, .10), (x1, yb, zt - (.036 if x0 < 3 else .235)), M.cabinet, bevel=.001)
+        box(p, "Toe", (x0, yf + .09, 0), (x1, yf + .10, .105), M.powder, bevel=0); box(p, "Carcass", (x0, yf + .030, .10), (x1 if x0 < 3 else x1 - .018, yb, zt - (.036 if x0 < 3 else .235)), M.cabinet, bevel=.001)
     box(p, "EndPanel", (4.022, yf + .010, 0), (4.04, yb, zt - .036), M.cabinet, bevel=.002)
     for i, (z0, z1) in enumerate(((.11, .40), (.40, .68), (.68, .872))): front(.945, 1.405, z0, z1); pull(1.075, 1.275, z1 - .05)
     front(1.405, 2.0, .68, .872); pull(1.60, 1.80, .822); front(1.405, 1.7025, .11, .68); front(1.7025, 2.0, .11, .68); pull(1.665, .62, .46, up=True); pull(1.740, .62, .46, up=True)
@@ -367,7 +367,9 @@ def bathroom(M):
     sd = 70
     for z, items in ((.58, (M.cotton, M.towel_green, M.cotton)), (1.02, (M.towel_gold, M.cotton)), (1.46, (M.towel_green,))):
         for n_, mm in enumerate(items): towel(w, "Towel", (x0 + .05, y0 + .02, z + n_ * .078), (x0 + .41, y1 - .02, z + .076 + n_ * .078), mm, sd); sd += 1
-    box(w, "Basket", (x0 + .06, y0 + .025, .14), (x1 - .06, y1 - .02, .37), M.wicker, bevel=.018, seg=3); [towel(w, "Rolled%d" % k, (x0 + .10 + k * .15, y0 + .05, .33), (x0 + .24 + k * .15, y1 - .05, .43), mm, 80 + k) for k, mm in enumerate((M.cotton, M.towel_gold, M.cotton))]
+    bx0, bx1, by0, by1 = x0 + .06, x1 - .06, y0 + .025, y1 - .02         # an open basket, so the rolled towels lie in it
+    for nm, lo, hi in (("BasketFront", (bx0, by0, .14), (bx1, by0 + .014, .37)), ("BasketBack", (bx0, by1 - .014, .14), (bx1, by1, .37)), ("BasketL", (bx0, by0 + .012, .14), (bx0 + .014, by1 - .012, .37)), ("BasketR", (bx1 - .014, by0 + .012, .14), (bx1, by1 - .012, .37)), ("BasketFloor", (bx0 + .012, by0 + .012, .27), (bx1 - .012, by1 - .012, .28))): box(w, nm, lo, hi, M.wicker, bevel=.006, seg=2)
+    [towel(w, "Rolled%d" % k, (x0 + .10 + k * .15, y0 + .05, .33), (x0 + .24 + k * .15, y1 - .05, .43), mm, 80 + k) for k, mm in enumerate((M.cotton, M.towel_gold, M.cotton))]
     lathe(w, "Jar", [(.001, 0), (.045, 0), (.048, .01), (.048, .11), (.040, .125)], M.ceramic_cream, loc=(x1 - .14, (y0 + y1) / 2, 1.46)); succulent(w, "JarPlant", (x1 - .14, (y0 + y1) / 2, 1.58), M, seed=9)
     g = piece("BathMat"); soft_box(g, "Mat", (6.98, 5.06, 0), (7.80, 5.58, .024), M.towel_green, P=9, crown=.002, lump=.006, seed=90, cuts=14, lump_freq=8)
     n = piece("HandTowel"); torus(n, "Ring", .075, .006, M.brass, loc=(7.20, BY1 + .045, 1.32), seg=36, tube=10); cyl(n, "Post", (7.20, BY1, 1.395), (7.20, BY1 + .045, 1.395), .010, M.brass, seg=12)

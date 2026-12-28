@@ -80,9 +80,11 @@ def build_all(wear=True, **k):
     bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; M = materials()
     import furniture, rooms
     slat_wall(M); furniture.build(M); rooms.build(M); lighting(sc, **k)
+    if os.environ.get("OVERHEAD") != "0":      # OVERHEAD=0 draws the old daylight, for comparing
+        import overhead; overhead.apply(sc, M)
     if wear:
         import wear as we
-        we.creased(sc); we.apply(M)
+        we.creased(sc); import rest; rest.apply(sc); rest.tuck(sc); we.apply(M)
     return sc, M
 
 

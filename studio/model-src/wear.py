@@ -4,6 +4,8 @@
 import bpy
 from lib import NT, hexlin
 
+WEAR = 0.8          # how strong every sign of use is: 1 = as first built, 0.8 = 20% weaker, 0 = brand new. The page draws the finest marks itself: keep WEAR in ../index.html the same
+
 RINGS = [(1.66, 2.23, 0.40, 0.041, 0.55), (1.70, 2.26, 0.40, 0.041, 0.35), (2.05, 1.85, 0.40, 0.040, 0.4), (6.30, 0.78, 0.75, 0.040, 0.4)]   # where mugs stood on the coffee table
 
 
@@ -89,6 +91,16 @@ class W(NT):
             if old: self.link(old, b.inputs["Normal"])
             self.link(b.outputs[0], self.bsdf.inputs["Normal"])
 
+    def less(self, clean, worn):
+        """Between the clean and the worn version of a number, by WEAR."""
+        return self.math("ADD", self.mul(clean, 1.0 - WEAR), self.mul(worn, WEAR))
+
+    def tone(self, col, k=0.55, dist=0.35):
+        """The last step for a color: tone the wear down by WEAR, then add the corner shadows, which are not wear."""
+        def bend(c, g):                                # blended as the eye sees it, or light scratches on dark wood would lose less than the rest
+            n = self.n("ShaderNodeGamma"); self.link(c, n.inputs[0]); n.inputs[1].default_value = g; return n.outputs[0]
+        return self.occlude(bend(self.mix(float(WEAR), bend(self.src("Base Color"), 1 / 2.2), bend(col, 1 / 2.2)), 2.2), k, dist)
+
     def occlude(self, col, k=0.55, dist=0.35):
         """Extra ambient occlusion on top of the traced light: corners and undersides sit darker."""
         a = self.n("ShaderNodeAmbientOcclusion", samples=2); a.inputs["Distance"].default_value = dist
@@ -116,8 +128,8 @@ def wood(mat):
         v = t.n("ShaderNodeVectorMath", operation="DISTANCE"); t.link(t.P, v.inputs[0]); v.inputs[1].default_value = (x, y, z)
         ring = t.maprange(t.math("ABSOLUTE", t.math("SUBTRACT", v.outputs["Value"], rr)), 0.0008, 0.0030, 1, 0, smooth=True)
         col = t.mix(t.mul(ring, t.patch(20, 0.3, 0.6, x), k), col, "#C9A888")
-    col, lay = dust(t, col, 0.16); col = t.occlude(col)
-    t.done(col, t.math("ADD", r, t.mul(lay, 0.8)), t.math("SUBTRACT", 1.0, t.math("ADD", t.mul(dent, 1.0), t.mul(deep, 0.6))), 0.003, 0.7)
+    col, lay = dust(t, col, 0.16); col = t.tone(col)
+    t.done(col, t.less(r, t.math("ADD", r, t.mul(lay, 0.8))), t.math("SUBTRACT", 1.0, t.mul(t.math("ADD", t.mul(dent, 1.0), t.mul(deep, 0.6)), WEAR)), 0.003, 0.7)
 
 
 def floor(mat):
@@ -127,8 +139,8 @@ def floor(mat):
     d = t.scratch(9, 0.9, 0.0035, (0, 0, 1.0), 21.0, (0.5, 0.56)); d2 = t.scratch(11, 1.1, 0.004, (0, 0, -0.5), 33.0, (0.54, 0.6)); d = t.math("MAXIMUM", d, d2)
     col = t.mix(t.mul(d, 0.7), col, "#6B4C31")
     scuff = t.mul(t.maprange(t.noise(t.at((7, 30, 7), rot=(0, 0, 0.5)), 1.0, 3, 0.7), 0.66, 0.76, 0, 1, smooth=True), t.patch(1.7, 0.5, 0.65, 8)); col = t.mix(t.mul(scuff, 0.35), col, "#4A3A2C")
-    col, lay = dust(t, col, 0.10); col = t.occlude(col, 0.5)
-    t.done(col, t.math("ADD", r, t.mul(path, 0.18)), t.math("SUBTRACT", 1.0, d), 0.0015, 0.5)
+    col, lay = dust(t, col, 0.10); col = t.tone(col, 0.5)
+    t.done(col, t.less(r, t.math("ADD", r, t.mul(path, 0.18))), t.math("SUBTRACT", 1.0, t.mul(d, WEAR)), 0.0015, 0.5)
 
 
 def cloth(mat, fold=0.010, size=3.0, worn=0.16, lint=0.35, mask=(0.42, 0.7)):
@@ -141,11 +153,11 @@ def cloth(mat, fold=0.010, size=3.0, worn=0.16, lint=0.35, mask=(0.42, 0.7)):
     a = t.mul(crease((size * .5, size * 1.9, size * .9), (0, 0, 0.35), 1.0, 0.075), t.patch(1.9, mask[0], mask[1], 1))
     b = t.mul(crease((size * 1.0, size * 3.4, size * 3.0), (0.3, 0.2, -0.75), 9.0, 0.06), t.patch(2.6, mask[0] + .03, mask[1], 6), 0.55)
     slump = t.noise(t.at((3.2, 3.2, 3.2)), 1.0, 0.0, 0.5)
-    h = t.math("SUBTRACT", t.mul(slump, 1.6), t.mul(t.math("ADD", a, b), 0.22))
+    h = t.math("SUBTRACT", t.mul(slump, 1.6), t.mul(t.math("ADD", a, b), 0.22, WEAR))
     shade = t.math("ADD", a, b)
     fade = t.mul(t.patch(2.6, 0.4, 0.7, 5), t.up(0.2, 0.9)); col = t.value_mul(col, t.math("SUBTRACT", t.maprange(fade, 0, 1, 1.0, 1.0 + worn * 1.6), t.mul(shade, 0.05)))
     fl = t.mul(t.maprange(t.noise(t.at((190, 190, 190)), 1.0, 1, 0.5), 0.735, 0.765, 0, 1), t.patch(6, 0.45, 0.62, 2)); col = t.mix(t.mul(fl, lint), col, "#CFC8BA")
-    lay = t.mul(t.up(0.75, 1.0), t.patch(4, 0.3, 0.8), 0.10); col = t.mix(lay, col, DUST); col = t.occlude(col, 0.6, 0.3)
+    lay = t.mul(t.up(0.75, 1.0), t.patch(4, 0.3, 0.8), 0.10); col = t.mix(lay, col, DUST); col = t.tone(col, 0.6, 0.3)
     t.done(col, None, h, fold, 0.8)
 
 
@@ -153,8 +165,8 @@ def brass(mat):
     """Clean brass: well kept, so only a breath of darkening in the joints and a few hairlines that show against the light."""
     t = W(mat); col = t.src("Base Color"); r = t.src("Roughness")
     col = t.mix(t.mul(t.corner(0.02), 0.06), col, "#8A6426"); s = t.hairs(140, 0.03, (0.52, 0.66)); col = t.mix(t.mul(s, 0.07), col, "#FFF0C8")
-    col, lay = dust(t, col, 0.02); col = t.occlude(col, 0.20, 0.08)
-    t.done(col, t.math("ADD", r, t.math("ADD", 0.06, t.mul(lay, 0.10))), t.noise(t.at((3,) * 3), 1.0, 1, 0.5), 0.0001, 0.02)
+    col, lay = dust(t, col, 0.02); col = t.tone(col, 0.20, 0.08)
+    t.done(col, t.math("ADD", r, t.math("ADD", 0.06, t.mul(lay, 0.10, WEAR))), t.noise(t.at((3,) * 3), 1.0, 1, 0.5), 0.0001, 0.02)
 
 
 def hard(mat, bare="#8b8a86", d=0.22, scr=0.5):
@@ -162,16 +174,16 @@ def hard(mat, bare="#8b8a86", d=0.22, scr=0.5):
     t = W(mat); col = t.src("Base Color"); r = t.src("Roughness")
     e = t.mul(t.edge(0.003), t.patch(16, 0.42, 0.6)); col = t.mix(t.mul(e, 0.8), col, bare)
     s = t.hairs(80, 0.018, (0.5, 0.62)); col = t.mix(t.mul(s, scr), col, bare)
-    smudge = t.patch(8, 0.4, 0.7, 7); col, lay = dust(t, col, d); col = t.occlude(col, 0.5, 0.25)
-    t.done(col, t.math("ADD", r, t.math("ADD", t.mul(smudge, 0.12), t.mul(lay, 0.6))), t.noise(t.at((9,) * 3), 1.0, 1, 0.5), 0.003, 0.2)
+    smudge = t.patch(8, 0.4, 0.7, 7); col, lay = dust(t, col, d); col = t.tone(col, 0.5, 0.25)
+    t.done(col, t.less(r, t.math("ADD", r, t.math("ADD", t.mul(smudge, 0.12), t.mul(lay, 0.6)))), t.noise(t.at((9,) * 3), 1.0, 1, 0.5), 0.003, 0.2)
 
 
 def wall(mat, mark="#3a352d"):
     t = W(mat); col = t.src("Base Color")
     low = t.height(0.1, 1.0); sc = t.mul(t.maprange(t.noise(t.at((9, 9, 34)), 1.0, 3, 0.7), 0.64, 0.74, 0, 1, smooth=True), t.patch(1.9, 0.48, 0.66, 3), low)
     col = t.mix(t.mul(sc, 0.35), col, mark); grime = t.mul(t.height(0.05, 0.5), 0.12); col = t.mix(grime, col, "#5c5140")
-    dent = t.maprange(t.noise(t.at((5.5,) * 3), 1.0, 0, 0.5), 0.76, 0.80, 0, 1, smooth=True); col = t.occlude(col, 0.55, 0.5)
-    t.done(col, None, t.math("ADD", t.mul(t.noise(t.at((2.2,) * 3), 1.0, 1, 0.5), 1.0), t.mul(dent, -0.6)), 0.006, 0.35)
+    dent = t.maprange(t.noise(t.at((5.5,) * 3), 1.0, 0, 0.5), 0.76, 0.80, 0, 1, smooth=True); col = t.tone(col, 0.55, 0.5)
+    t.done(col, None, t.math("ADD", t.mul(t.noise(t.at((2.2,) * 3), 1.0, 1, 0.5), 1.0), t.mul(dent, -0.6, WEAR)), 0.006, 0.35)
 
 
 def tile(mat, grime="#6a6150"):
@@ -179,21 +191,21 @@ def tile(mat, grime="#6a6150"):
     t = W(mat); col = t.src("Base Color"); r = t.src("Roughness")
     film = t.patch(2.4, 0.35, 0.7, 3); drip = t.mul(t.maprange(t.noise(t.at((26, 26, 1.6)), 1.0, 3, 0.6), 0.55, 0.75, 0, 1, smooth=True), t.patch(2.0, 0.42, 0.62, 5))
     col = t.mix(t.mul(drip, 0.16), col, "#D9D3C4"); col = t.mix(t.mul(t.corner(0.06), 0.5), col, grime); s = t.hairs(60, 0.012, (0.52, 0.64)); col = t.mix(t.mul(s, 0.25), col, "#C9C3B4")
-    col, lay = dust(t, col, 0.06); col = t.occlude(col, 0.5, 0.35); t.done(col, t.math("ADD", r, t.math("ADD", t.mul(film, 0.18), t.mul(drip, 0.2))))
+    col, lay = dust(t, col, 0.06); col = t.tone(col, 0.5, 0.35); t.done(col, t.less(r, t.math("ADD", r, t.math("ADD", t.mul(film, 0.18), t.mul(drip, 0.2)))))
 
 
 def stone(mat):
     t = W(mat); col = t.src("Base Color"); r = t.src("Roughness"); e = t.mul(t.edge(0.004), t.patch(12, 0.45, 0.62)); col = t.mix(t.mul(e, 0.6), col, "#A79F8E")
     for (x, y, z, rr, k) in ((2.62, 4.30, 0.915, 0.041, 0.35), (1.62, 4.36, 0.915, 0.041, 0.45), (1.30, 6.02, 0.915, 0.045, 0.35)):
         v = t.n("ShaderNodeVectorMath", operation="DISTANCE"); t.link(t.P, v.inputs[0]); v.inputs[1].default_value = (x, y, z); ring = t.maprange(t.math("ABSOLUTE", t.math("SUBTRACT", v.outputs["Value"], rr)), 0.0008, 0.0032, 1, 0, smooth=True); col = t.mix(t.mul(ring, t.patch(20, 0.3, 0.6, x), k), col, "#9A7B55")
-    stain = t.patch(3.2, 0.52, 0.72, 9); col = t.mix(t.mul(stain, 0.10), col, "#B79F78"); s = t.hairs(60, 0.012, (0.5, 0.62)); col = t.mix(t.mul(s, 0.22), col, "#A89F8D"); col, lay = dust(t, col, 0.07); col = t.occlude(col, 0.5, 0.25)
-    t.done(col, t.math("ADD", r, t.mul(stain, 0.2)))
+    stain = t.patch(3.2, 0.52, 0.72, 9); col = t.mix(t.mul(stain, 0.10), col, "#B79F78"); s = t.hairs(60, 0.012, (0.5, 0.62)); col = t.mix(t.mul(s, 0.22), col, "#A89F8D"); col, lay = dust(t, col, 0.07); col = t.tone(col, 0.5, 0.25)
+    t.done(col, t.less(r, t.math("ADD", r, t.mul(stain, 0.2))))
 
 
 def steel(mat):
     """Brushed steel: finger smudges, fine scratches, shallow dings."""
     t = W(mat); col = t.src("Base Color"); r = t.src("Roughness"); sm = t.maprange(t.noise(t.at((7, 7, 5), warp=0.05), 1.0, 4, 0.6), 0.45, 0.7, 0, 1, smooth=True); s = t.hairs(130, 0.03, (0.45, 0.6)); col = t.mix(t.mul(s, 0.35), col, "#E8EAEA"); col = t.mix(t.mul(sm, 0.22), col, "#6f7170")
-    ding = t.maprange(t.noise(t.at((6.5, 6.5, 6.5)), 1.0, 0, 0.5), 0.72, 0.80, 0, 1, smooth=True); col, lay = dust(t, col, 0.10); col = t.occlude(col, 0.45, 0.2); t.done(col, t.math("ADD", r, t.mul(sm, 0.22)), t.math("SUBTRACT", 1.0, ding), 0.004, 0.5)
+    ding = t.maprange(t.noise(t.at((6.5, 6.5, 6.5)), 1.0, 0, 0.5), 0.72, 0.80, 0, 1, smooth=True); col, lay = dust(t, col, 0.10); col = t.tone(col, 0.45, 0.2); t.done(col, t.less(r, t.math("ADD", r, t.mul(sm, 0.22))), t.math("SUBTRACT", 1.0, t.mul(ding, WEAR)), 0.004, 0.5)
 
 
 def apply(M):

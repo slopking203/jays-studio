@@ -468,6 +468,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     [2, 0.36, 0.36, 0.03],    // 14 tile, ceramic, quartz
     [2, 0.11, 0.11, 0]        // 15 brass and gold lacquer: clean
   ];
+  const WEAR = 0.8;       // how strong all of it is: 1 = as first built, 0 = brand new. Keep WEAR in model-src/wear.py the same
   const WORN = [          // hairline scratches, dust on upward faces, deeper marks, and how bright a scratch shows
     [0, 0, 0, 1], [0.60, 0.10, 0.60, 1.8], [0.15, 0.12, 0.20, 1.8], [0, 0.26, 0, 1], [0, 0.10, 0, 1], [0, 0.12, 0, 1], [0, 0.12, 0, 1], [0, 0.06, 0, 1],
     [0.05, 0, 0.10, 0.8], [0.25, 0.30, 0.25, 2.4], [0.15, 0.20, 0.10, 1.6], [0.50, 0.05, 0.55, 1.35], [0.22, 0.06, 0.05, 1.35], [0.20, 0.35, 0, 2.6], [0.10, 0.05, 0.12, 0.75], [0.05, 0.015, 0, 1.2]
@@ -624,7 +625,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       mirrorUniforms(sh, room, onFloor ? "floor" : "top", onFloor ? RF.floorK : sheetName === "tbig" ? RF.K.vanity : RF.K.counter); sh.uniforms.rLevel = { value: onFloor ? 0 : sheetName === "tbig" ? 0.865 : 0.915 };
       sh.uniforms.grainMap = { value: grain };
       sh.uniforms.wearMap = { value: wear };
-      sh.uniforms.wornKinds = { value: WORN.map((k) => new THREE.Vector4(k[0], k[1], k[2], k[3])) };
+      sh.uniforms.wornKinds = { value: WORN.map((k) => new THREE.Vector4(k[0] * WEAR, k[1] * WEAR, k[2] * WEAR, k[3])) };
       sh.uniforms.grainKinds = { value: DETAIL.map((k) => new THREE.Vector4(k[0], k[1], k[2], k[3])) };
       sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
         attribute vec4 detail;                                    // material, grain direction, turn in degrees, offset

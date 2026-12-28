@@ -411,11 +411,11 @@
      PI = the kitchen, PI/2 = the bedroom side, -PI/2 = the TV). up: jump from this floor place to that place on top.
      down: the same for leaving. does: what it does there. Add, move or delete lines freely. */
   const SPOTS = [
-    { name: "sofa seat", at: [3.16, -1.72], y: .468, face: [0, PI], up: [[2.60, -1.74], [3.14, -1.72]], down: [[3.12, -1.72], [2.58, -1.76]], does: ["curl", "side", "loaf"] },
+    { name: "sofa seat", at: [3.16, -1.72], y: .470, face: [0, PI], up: [[2.60, -1.74], [3.14, -1.72]], down: [[3.12, -1.72], [2.58, -1.76]], does: ["curl", "side", "loaf"] },
     { name: "sofa arm", at: [3.24, -1.00], y: .612, face: [-PI / 2], up: [[3.62, -.48], [3.32, -1.00]], down: [[3.16, -1.00], [2.66, -.60]], does: ["loaf", "lie"] },
-    { name: "green pouf", at: [2.16, -.98], y: .347, face: [0, -PI / 2, PI], up: [[2.64, -.66], [2.18, -.97]], down: [[2.14, -.97], [1.60, -.86]], does: ["curl", "sit"] },
-    { name: "bench under the window", at: [1.42, -.29], y: .458, face: [PI, PI / 2, -PI / 2], up: [[1.46, -.98], [1.42, -.32]], down: [[1.42, -.32], [1.22, -1.00]], does: ["lie", "loaf", "sit"] },
-    { name: "foot of the bed", at: [8.03, -1.95], y: .692, face: [0, -PI / 2, PI], up: [[7.18, -2.14], [7.86, -2.06]], down: [[7.86, -1.98], [7.18, -2.20]], does: ["curl", "side", "doze"] },
+    { name: "green pouf", at: [2.16, -.98], y: .297, face: [0, -PI / 2, PI], up: [[2.64, -.66], [2.18, -.97]], down: [[2.14, -.97], [1.60, -.86]], does: ["curl", "sit"] },
+    { name: "bench under the window", at: [1.42, -.29], y: .456, face: [PI, PI / 2, -PI / 2], up: [[1.46, -.98], [1.42, -.32]], down: [[1.42, -.32], [1.22, -1.00]], does: ["lie", "loaf", "sit"] },
+    { name: "foot of the bed", at: [8.03, -1.95], y: .600, face: [0, -PI / 2, PI], up: [[7.18, -2.14], [7.86, -2.06]], down: [[7.86, -1.98], [7.18, -2.20]], does: ["curl", "side", "doze"] },
     { name: "desk chair", at: [6.71, -1.10], y: .508, face: [-PI / 2, 0, PI], up: [[6.76, -1.80], [6.71, -1.14]], down: [[6.71, -1.14], [6.78, -1.82]], does: ["curl", "loaf"] },
     { name: "rug by the sofa", at: [2.55, -2.20], y: .016, face: [0, PI], does: ["side", "loaf", "sit"] },
     { name: "sunny floor by the TV", at: [1.02, -2.06], y: 0, face: [0, PI], does: ["side", "sit"] },
@@ -544,7 +544,7 @@
     const cat = makeCat(o.random || Math.random), pose_ = new Float32Array(NK), joints = []; let watchFor = 0;
     const look = { w: 0, p: 0, e: 0 }, timers = { blink: 2, ear: 3, flick: 2 }, idle = { blink: 9, earL: 0, earR: 0, flick: 0 };
     const life = makeLife(cat, nav, { visitor: o.visitor, spot: o.spot, meet: () => { cat.glance = null; watchFor = cat.rand(1.6, 4); } }), mind = o.script ? o.script(cat, life) : still ? life.asleep() : life.life(); mind.next();
-    const cube = new Float32Array(18); let first = true, clock = 0; const ball = new THREE.Sphere(new THREE.Vector3(), .62), frus = new THREE.Frustum(), pm = new THREE.Matrix4(), sunRgb = new THREE.Vector3(1.592, 1.480, 1.273), cv = new THREE.Vector3();
+    const cube = new Float32Array(18); let first = true, clock = 0; const ball = new THREE.Sphere(new THREE.Vector3(), .62), frus = new THREE.Frustum(), pm = new THREE.Matrix4(), sunRgb = new THREE.Vector3(0.478, 0.444, 0.382), cv = new THREE.Vector3();
 
     function tick(dt) {
       if (!still) clock += dt; mind.next(still ? 0 : dt);

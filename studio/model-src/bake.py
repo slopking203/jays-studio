@@ -38,6 +38,13 @@ def sheet_of(n):
     return next(v for k, v in SHEET if n.startswith(k))
 
 
+THIN = {"Shower.Curtain": .75, "HandTowel.Towel": .8, "KitchenThings.DishTowel": .55, "TowelShelf.": .7}      # settled cloth that keeps its shape with fewer points
+
+
+def thin_of(n):
+    return next((v for k, v in THIN.items() if n.startswith(k)), 1.0)
+
+
 def kind_of(n):
     return next((v for k, v in KIND if n.startswith(k)), 0)
 
@@ -174,11 +181,11 @@ def prep(outdir):
     # lite: no bevels, anything round or soft thinned out. mid: what Full draws. full: what gets painted
     for o in static:
         n = len(o.data.polygons)
-        if n > 180 and o.name not in MOVING: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = .10 if n > 3000 else .20 if n > 700 else .38
+        if n > 180 and o.name not in MOVING: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = (.10 if n > 3000 else .20 if n > 700 else .38) * thin_of(o.name)
     every("lite"); clear(); with_bevels(static)
     for o in static:
         n = len(o.data.polygons)
-        if n > 700 and o.name not in MOVING: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = .30 if n > 3000 else .55
+        if n > 700 and o.name not in MOVING: d = o.modifiers.new("thin", "DECIMATE"); d.ratio = (.30 if n > 3000 else .55) * thin_of(o.name)
     every("mid"); clear(); with_bevels(static); every("full"); mv = {}
     for o in static:
         if o.name in MOVING: mv.setdefault(MOVING[o.name], []).append(o)
