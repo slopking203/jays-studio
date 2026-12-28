@@ -4,6 +4,8 @@ import random
 
 import bpy
 
+from plan import W, D, H, PX0, PX1
+WX = W
 from lib import *  # noqa: F401,F403
 from lib import (box, cyl, sphere, lathe, torus, quad, extrude, tube, soft_box, pillow, drape, leaves, piece, sub, add_obj,
                  books_row, books_stack, mesh_from)
@@ -84,12 +86,12 @@ def succulent(p, name, loc, M, seed=0, scale=1.0):
 # ----------------------------------------------------------------------------- lounge
 def rug(M):
     p = piece("Rug")
-    box(p, "Rug", (0.85, 0.42, 0), (3.72, 3.0, 0.016), M.rug, bevel=0.007, seg=3)
+    box(p, "Rug", (1.15, 0.475, 0), (3.588, 3.525, 0.014), M.rug, bevel=0.007, seg=3)
     return p
 
 
 def sofa(M):
-    p = piece("Sofa", (3.41, 1.7, 0), rz=-PI / 2)
+    p = piece("Sofa", (3.41, 2.0, 0), rz=-PI / 2)
     for sx in (-1, 1):
         for sy in (-1, 1):
             cyl(p, "Leg", (sx * 0.98, sy * 0.36, 0), (sx * 0.98, sy * 0.36, 0.125), 0.017, M.brass, r2=0.023)
@@ -108,7 +110,7 @@ def sofa(M):
 
 
 def coffee_table(M):
-    p = piece("CoffeeTable", (1.85, 1.7, 0))
+    p = piece("CoffeeTable", (1.85, 2.0, 0))
     box(p, "Top", (-0.31, -0.575, 0.365), (0.31, 0.575, 0.40), M.walnut, bevel=0.008, seg=3)
     box(p, "Shelf", (-0.265, -0.53, 0.13), (0.265, 0.53, 0.148), M.walnut, bevel=0.004)
     for sx in (-1, 1):
@@ -123,14 +125,14 @@ def coffee_table(M):
     lathe(p, "Bowl", [(0.001, 0.0), (0.035, 0.0), (0.072, 0.03), (0.08, 0.048)], M.brass, loc=(0.03, 0.30, z), solid=0.004)
     mug(p, (-0.12, -0.02, 0.40), M.ceramic_cream, M.soil)
     books_stack(p, "ShelfBooks", (0.0, -0.2, 0.148), [M.books[5], M.books[4], M.books[6]], n=3, seed=9, w=0.3, d=0.22)
-    r = piece("Remote", (1.80, 1.33, 0.40), rz=R(-28))
+    r = piece("Remote", (1.80, 1.63, 0.40), rz=R(-28))
     box(r, "Body", (-0.023, -0.085, 0), (0.023, 0.085, 0.016), M.plastic, bevel=0.005, seg=3)
     quad(r, "Buttons", 0.04, 0.16, M.remote, (0, 0, 0.0166), rot=(R(-90), 0, 0))
     return p
 
 
 def media_console(M):
-    p = piece("Console", (0.26, 1.7, 0), rz=PI / 2)
+    p = piece("Console", (0.26, 2.0, 0), rz=PI / 2)
     box(p, "Body", (-1.0, -0.20, 0.15), (1.0, 0.21, 0.56), M.walnut, bevel=0.006)
     for i in range(4):
         x0 = -0.99 + i * 0.4975
@@ -152,7 +154,7 @@ def media_console(M):
 
 
 def tv(M):
-    p = piece("TV", (0.115, 1.7, 1.42), rz=PI / 2)
+    p = piece("TV", (0.115, 2.0, 1.42), rz=PI / 2)
     box(p, "Body", (-0.735, 0.0, -0.425), (0.735, 0.035, 0.425), M.gloss, bevel=0.006, seg=3)
     quad(p, "Screen", 1.44, 0.81, M.tv, (0, -0.0008, 0))
     box(p, "Mount", (-0.2, 0.035, -0.15), (0.2, 0.083, 0.15), M.powder, bevel=0.003)
@@ -163,20 +165,18 @@ def tv(M):
 
 
 def arc_lamp(M):
-    p = piece("ArcLamp", (3.52, 3.16, 0))
-    lathe(p, "Base", [(0.001, 0), (0.17, 0), (0.18, 0.008), (0.18, 0.032), (0.172, 0.04), (0.001, 0.04)], M.base)
-    hx, hy, hz = -0.77, -1.81, 1.30
-    tube(p, "Stem", [(0, 0, 0.04), (0, 0, 0.95), (-0.05, -0.12, 1.60), (-0.27, -0.64, 1.94), (-0.58, -1.37, 1.82), (hx, hy, hz + 0.15)],
-         0.011, M.brass)
-    lathe(p, "Shade", [(0.17, 0.0), (0.166, 0.03), (0.15, 0.07), (0.12, 0.105), (0.07, 0.132), (0.02, 0.145), (0.001, 0.15)], M.brass,
-          loc=(hx, hy, hz), solid=0.004)
+    p = piece("ArcLamp", (3.52, 3.35, 0))
+    lathe(p, "Base", [(0.001, 0), (0.155, 0), (0.165, 0.008), (0.165, 0.045), (0.157, 0.053), (0.001, 0.053)], M.base)
+    hx, hy, hz = -1.45, -1.32, 1.86
+    tube(p, "Stem", [(0, 0, 0.05), (0, 0, 1.25), (-0.10, -0.09, 1.95), (-0.52, -0.47, 2.38), (-1.12, -1.02, 2.33), (hx, hy, hz + 0.15)], 0.011, M.brass)
+    lathe(p, "Shade", [(0.146, 0.0), (0.143, 0.03), (0.130, 0.07), (0.104, 0.105), (0.062, 0.132), (0.02, 0.145), (0.001, 0.15)], M.brass, loc=(hx, hy, hz), solid=0.004)
     no_shadow(sphere(p, "Bulb", (hx, hy, hz + 0.05), 0.04, M.bulb))
-    point_light(p, "Glow", (hx, hy, hz + 0.02), 110)
+    point_light(p, "Glow", (hx, hy, hz + 0.02), 42)
     return p
 
 
 def sofa_console(M):
-    p = piece("SofaConsole", (4.07, 1.7, 0))
+    p = piece("SofaConsole", (4.07, 2.0, 0))
     box(p, "Top", (-0.15, -0.95, 0.765), (0.15, 0.95, 0.80), M.walnut, bevel=0.006, seg=3)
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -185,8 +185,8 @@ def sofa_console(M):
         box(p, "Stretcher", (-0.125, sy * 0.92 - 0.007, 0.12), (0.125, sy * 0.92 + 0.007, 0.134), M.brass, bevel=0.002)
     box(p, "Rail", (-0.007, -0.92, 0.12), (0.007, 0.92, 0.134), M.brass, bevel=0.002)
     # the ebook on a small brass easel, turned a little toward the open side of the room
-    k = 1.35
-    e = piece("Ebook", (4.07, 1.30, 0.80), rz=R(68))
+    k = 1.02
+    e = piece("Ebook", (4.07, 1.66, 0.80), rz=R(118))
     tube(e, "EaselFront", [(-0.075 * k, 0, 0), (0, 0.03 * k, 0.25 * k), (0.075 * k, 0, 0)], 0.004, M.brass, bezier=False)
     tube(e, "EaselBack", [(0, 0.03 * k, 0.25 * k), (0, 0.13 * k, 0)], 0.004, M.brass, bezier=False)
     box(e, "EaselLip", (-0.085 * k, -0.045 * k, 0.03 * k), (0.085 * k, -0.004 * k, 0.036 * k), M.brass, bevel=0.001)
@@ -203,36 +203,36 @@ def sofa_console(M):
     lathe(p, "LampBase", [(0.001, 0), (0.05, 0), (0.055, 0.008), (0.02, 0.03), (0.012, 0.05), (0.012, 0.15)], M.brass, loc=(0.0, 0.78, 0.80))
     lathe(p, "LampDome", [(0.085, 0.0), (0.082, 0.03), (0.065, 0.062), (0.035, 0.08), (0.001, 0.086)], M.shade, loc=(0.0, 0.78, 0.93), solid=0.003)
     no_shadow(sphere(p, "LampBulb", (0.0, 0.78, 0.955), 0.022, M.bulb))
-    point_light(p, "LampGlow", (0.0, 0.78, 0.95), 9)
+    point_light(p, "LampGlow", (0.0, 0.78, 0.95), 5)
     return p
 
 
 # ----------------------------------------------------------------------------- sleep
 def bed(M):
-    p = piece("Bed", (4.96, 4.11, 0))
-    box(p, "Plinth", (-0.74, -0.95, 0), (0.74, 0.96, 0.10), M.powder, bevel=0.004)
-    box(p, "Frame", (-0.84, -1.06, 0.10), (0.84, 1.0, 0.28), M.walnut, bevel=0.012, seg=3)
+    p = piece("Bed", (W - 1.085, 1.9, 0), rz=-PI / 2)
+    box(p, "Plinth", (-0.70, -1.0, 0), (0.70, 0.96, 0.10), M.powder, bevel=0.004)
+    box(p, "Frame", (-0.80, -1.12, 0.10), (0.80, 1.0, 0.28), M.walnut, bevel=0.012, seg=3)
     n = 7
-    w = 1.80 / n
+    w = 1.72 / n
     for i in range(n):
-        x0 = -0.90 + i * w
+        x0 = -0.86 + i * w
         soft_box(p, "Headboard%d" % i, (x0 + 0.002, 0.955, 0.14), (x0 + w - 0.002, 1.07, 1.08), M.headboard, P=4.5, crown=0.012,
                  lump=0.002, seed=20 + i, cuts=8)
-    soft_box(p, "Mattress", (-0.80, -1.02, 0.28), (0.80, 0.95, 0.505), M.cotton, P=10, crown=0.008, lump=0.003, seed=30, cuts=12)
-    soft_box(p, "Duvet", (-0.865, -1.075, 0.33), (0.865, 0.24, 0.59), M.linen, P=5, crown=0.02, lump=0.012, seed=31, cuts=16, lump_freq=2.4)
-    soft_box(p, "DuvetFold", (-0.865, 0.14, 0.525), (0.865, 0.36, 0.625), M.cotton, P=3, crown=0.006, lump=0.008, seed=32, cuts=14, lump_freq=3.0)
-    pillow(p, "PillowL", 0.72, 0.46, 0.17, M.cotton, (-0.40, 0.80, 0.725), rot=(R(62), 0, R(3)), seed=11, pinch=0.05)
-    pillow(p, "PillowR", 0.72, 0.46, 0.17, M.cotton, (0.40, 0.81, 0.725), rot=(R(60), 0, R(-4)), seed=12, pinch=0.05)
-    pillow(p, "PillowCharcoal", 0.48, 0.48, 0.15, M.sofa, (-0.30, 0.61, 0.735), rot=(R(68), 0, R(-6)), seed=13)
-    pillow(p, "PillowGold", 0.52, 0.28, 0.12, M.gold_velvet, (0.16, 0.50, 0.65), rot=(R(64), 0, R(8)), seed=14)
-    prof = [(-0.905, 0.25), (-0.90, 0.50), (-0.86, 0.615), (-0.5, 0.64), (0.0, 0.652), (0.5, 0.64), (0.86, 0.615), (0.90, 0.50),
-            (0.91, 0.21)]
+    soft_box(p, "Mattress", (-0.762, -1.082, 0.28), (0.762, 0.95, 0.535), M.cotton, P=10, crown=0.008, lump=0.003, seed=30, cuts=12)
+    soft_box(p, "Duvet", (-0.835, -1.125, 0.33), (0.835, 0.24, 0.62), M.linen, P=5, crown=0.02, lump=0.012, seed=31, cuts=16, lump_freq=2.4)
+    soft_box(p, "DuvetFold", (-0.835, -0.055, 0.555), (0.835, 0.36, 0.655), M.cotton, P=3, crown=0.006, lump=0.008, seed=32, cuts=14, lump_freq=3.0)
+    pillow(p, "PillowL", 0.762, 0.508, 0.17, M.cotton, (-0.385, 0.79, 0.775), rot=(R(62), 0, R(3)), seed=11, pinch=0.05)
+    pillow(p, "PillowR", 0.762, 0.508, 0.17, M.cotton, (0.385, 0.80, 0.775), rot=(R(60), 0, R(-4)), seed=12, pinch=0.05)
+    pillow(p, "PillowCharcoal", 0.48, 0.48, 0.15, M.sofa, (-0.30, 0.60, 0.77), rot=(R(68), 0, R(-6)), seed=13)
+    pillow(p, "PillowGold", 0.52, 0.28, 0.12, M.gold_velvet, (0.16, 0.49, 0.69), rot=(R(64), 0, R(8)), seed=14)
+    prof = [(-0.875, 0.25), (-0.87, 0.52), (-0.83, 0.645), (-0.5, 0.67), (0.0, 0.682), (0.5, 0.67), (0.83, 0.645), (0.87, 0.52),
+            (0.88, 0.21)]
     drape(p, "Throw", prof, 0.62, M.green_throw, loc=(0, -0.62, 0), rot=(0, 0, R(2.5)), thick=0.014, seed=3, lump=0.007)
     return p
 
 
 def bench(M):
-    p = piece("Bench", (4.96, 2.74, 0))
+    p = piece("Bench", (1.35, 0.27, 0))
     for sx in (-1, 1):
         for sy in (-1, 1):
             cyl(p, "Leg", (sx * 0.54, sy * 0.15, 0), (sx * 0.52, sy * 0.14, 0.30), 0.011, M.brass, r2=0.016)
@@ -245,7 +245,7 @@ def bench(M):
 
 
 def pouf(M):
-    p = piece("Pouf", (1.95, 0.74, 0.016))
+    p = piece("Pouf", (2.16, 0.98, 0.014))
     prof = [(0.001, 0.0)]
     for i in range(1, 16):                              # squashed ball
         a = -math.pi / 2 + math.pi * i / 16
@@ -256,7 +256,7 @@ def pouf(M):
 
 
 def nightstand(M):
-    p = piece("Nightstand", (3.745, 4.955, 0))
+    p = piece("Nightstand", (W - 0.235, 3.06, 0), rz=-PI / 2)
     for sx in (-1, 1):
         for sy in (-1, 1):
             cyl(p, "Leg", (sx * 0.19, sy * 0.175, 0), (sx * 0.19, sy * 0.175, 0.12), 0.012, M.brass, r2=0.016)
@@ -269,13 +269,13 @@ def nightstand(M):
           loc=(-0.06, 0.04, 0.50))
     lathe(p, "LampShade", [(0.115, 0.0), (0.085, 0.18)], M.shade, loc=(-0.06, 0.04, 0.72), solid=0.002, sharp=80)
     no_shadow(sphere(p, "LampBulb", (-0.06, 0.04, 0.80), 0.028, M.bulb))
-    point_light(p, "LampGlow", (-0.06, 0.04, 0.80), 16)
+    point_light(p, "LampGlow", (-0.06, 0.04, 0.80), 9)
     books_stack(p, "Books", (0.11, -0.07, 0.50), [M.books[4], M.books[3]], n=2, seed=8, w=0.15, d=0.21)
     return p
 
 
 def poster(M):
-    p = piece("Poster", (4.96, 5.2, 1.80))
+    p = piece("Poster", (WX, 1.9, 1.80), rz=-PI / 2)
     W, H, bar, dep = 0.74, 1.04, 0.022, 0.032
     box(p, "Mat", (-W / 2 + 0.01, -0.012, -H / 2 + 0.01), (W / 2 - 0.01, -0.003, H / 2 - 0.01), M.paper, bevel=0)
     quad(p, "Art", 0.58, 0.83, M.poster, (0, -0.0125, 0))
@@ -288,7 +288,7 @@ def poster(M):
 
 # ----------------------------------------------------------------------------- work
 def desk(M):
-    p = piece("Desk", (2.05, 4.825, 0))
+    p = piece("Desk", (PX1 + 0.365, 1.15, 0), rz=PI / 2)
     box(p, "Top", (-0.80, -0.345, 0.715), (0.80, 0.345, 0.75), M.walnut, bevel=0.007, seg=3)
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -300,7 +300,7 @@ def desk(M):
     box(p, "DrawerFront", (0.305, -0.312, 0.527), (0.695, -0.30, 0.706), M.walnut, bevel=0.003)
     box(p, "DrawerPull", (0.44, -0.326, 0.61), (0.56, -0.312, 0.622), M.brass, bevel=0.002)
     # laptop: its own piece so it can be a clickable object later
-    lp = piece("Laptop", (2.0, 4.80, 0.75))
+    lp = piece("Laptop", (PX1 + 0.39, 1.10, 0.75), rz=PI / 2)
     box(lp, "Base", (-0.17, -0.1175, 0), (0.17, 0.1175, 0.013), M.alu, bevel=0.004, seg=3)
     quad(lp, "Keys", 0.326, 0.218, M.keys, (0, -0.002, 0.0134), rot=(R(-90), 0, 0))
     lid = sub(lp, "Lid", (0, 0.1175, 0.012), (R(-17), 0, 0))
@@ -329,7 +329,7 @@ def desk(M):
 
 
 def shelves(M):
-    p = piece("Shelves", (2.05, 5.09, 0))
+    p = piece("Shelves", (PX1 + 0.11, 1.15, 0), rz=PI / 2)
     for k, z in enumerate((1.36, 1.80)):
         box(p, "Board%d" % k, (-0.70, -0.11, z), (0.70, 0.11, z + 0.03), M.walnut, bevel=0.005)
         for sx in (-1, 1):
@@ -361,7 +361,7 @@ def shelves(M):
 
 
 def chair(M):
-    p = piece("Chair", (1.98, 3.92, 0), rz=R(180 + 16))
+    p = piece("Chair", (6.74, 1.12, 0), rz=R(270 + 14))
     soft_box(p, "Seat", (-0.24, -0.24, 0.40), (0.24, 0.24, 0.495), M.gold_velvet, P=5, crown=0.014, lump=0.003, seed=41)
     soft_box(p, "Back", (-0.235, 0.17, 0.52), (0.235, 0.255, 0.88), M.gold_velvet, P=4, crown=0.016, lump=0.003, seed=42,
              rot=(R(-11), 0, 0))
@@ -379,7 +379,7 @@ ARCADE_PROFILE = [(-0.36, 0.0), (-0.36, 0.80), (-0.46, 0.88), (-0.46, 0.95), (-0
 
 
 def arcade(M):
-    p = piece("Arcade", (0.45, 4.78, 0))
+    p = piece("Arcade", (PX0 - 0.412, 3.95, 0), rz=-PI / 2)
     inner = [(y * 0.985 + 0.004, z * 0.994) for (y, z) in ARCADE_PROFILE]
     extrude(p, "Body", inner, 0.62, M.plastic)
     for sx in (-1, 1):
@@ -388,8 +388,8 @@ def arcade(M):
     lean = math.atan2(0.07, 0.48)
     ny, nz = -math.cos(lean), math.sin(lean)
     cy, cz = -0.205 * 0.985 + 0.004, 1.28 * 0.994
-    quad(p, "Bezel", 0.59, 0.47, M.gloss, (0, cy + ny * 0.002, cz + nz * 0.002), rot=(-lean, 0, 0))
-    quad(p, "Screen", 0.52, 0.42, M.arcade, (0, cy + ny * 0.004, cz + nz * 0.004), rot=(-lean, 0, 0))
+    quad(p, "Bezel", 0.59, 0.455, M.gloss, (0, cy + ny * 0.002, cz + nz * 0.002), rot=(-lean, 0, 0))
+    quad(p, "Screen", 0.508, 0.381, M.arcade, (0, cy + ny * 0.004, cz + nz * 0.004), rot=(-lean, 0, 0))
     quad(p, "Marquee", 0.60, 0.18, M.marquee, (0, -0.34 * 0.985 + 0.004 - 0.002, 1.71 * 0.994))
     # control deck: from (-0.46, 0.95) to (-0.24, 1.04)
     sl = math.atan2(0.09, 0.22)
@@ -411,17 +411,17 @@ def arcade(M):
     for sx in (-1, 1):
         box(p, "CoinSlot", (sx * 0.06 - 0.018, fy - 0.011, 0.44), (sx * 0.06 + 0.018, fy - 0.007, 0.50), M.led, bevel=0)
     # side stripes on the face that looks into the room
-    xs = 0.3315
-    for nm, m, pts in (("StripeGreen", M.green_paint, [(-0.36, 0.22), (0.40, 0.82), (0.40, 1.04), (-0.36, 0.44)]),
+    for xs in (0.3315, -0.3315):
+      for nm, m, pts in (("StripeGreen", M.green_paint, [(-0.36, 0.22), (0.40, 0.82), (0.40, 1.04), (-0.36, 0.44)]),
                        ("StripeGold", M.gold_paint, [(-0.36, 0.49), (0.40, 1.09), (0.40, 1.16), (-0.36, 0.56)])):
-        me = mesh_from(nm, [(xs, y, z) for (y, z) in pts], [(0, 1, 2, 3)])
+        me = mesh_from(nm, [(xs, y, z) for (y, z) in pts], [(0, 1, 2, 3) if xs > 0 else (3, 2, 1, 0)])
         me.materials.append(m)
-        add_obj(p, nm, me)
+        add_obj(p, nm + ("" if xs > 0 else "B"), me)
     return p
 
 
 def neon_play(M):
-    p = piece("NeonPlay", (0.45, 5.2, 2.34))
+    p = piece("NeonPlay", (PX0, 3.95, 2.28), rz=-PI / 2)
     cu = tube(p, "Tube", [(-0.14, -0.035, -0.17), (-0.14, -0.035, 0.17), (0.16, -0.035, 0.0)], 0.011, M.led, bezier=False)
     cu.data.splines[0].use_cyclic_u = True
     for (x, z) in ((-0.14, -0.1), (-0.14, 0.1), (0.1, 0.0)):
@@ -430,7 +430,7 @@ def neon_play(M):
 
 
 def bookshelf(M):
-    p = piece("Bookshelf", (0.17, 3.5, 0))
+    p = piece("Bookshelf", (0.18, 3.72, 0))
     levels = [0.10, 0.52, 0.94, 1.36, 1.78]
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -456,7 +456,7 @@ def bookshelf(M):
 
 
 def wall_art(M):
-    p = piece("WallArt", (0.0, 3.5, 2.33), rz=PI / 2)
+    p = piece("WallArt", (0.0, 3.72, 2.33), rz=PI / 2)
     box(p, "Frame", (-0.21, -0.022, -0.26), (0.21, 0.0, 0.26), M.brass_brushed, bevel=0.003)
     box(p, "Mat", (-0.19, -0.024, -0.24), (0.19, -0.02, 0.24), M.paper, bevel=0)
     quad(p, "Art", 0.31, 0.39, M.art[1], (0, -0.0245, 0))
@@ -465,7 +465,7 @@ def wall_art(M):
 
 # ----------------------------------------------------------------------------- create
 def tripod(M):
-    p = piece("Tripod", (5.3, 1.9, 0), rz=R(-53.13))
+    p = piece("Tripod", (5.17, 0.56, 0), rz=R(206))
     hub = 0.72
     for k in range(3):
         a = R(90 + k * 120)
@@ -491,7 +491,7 @@ def tripod(M):
 
 # ----------------------------------------------------------------------------- big plants
 def rubber_plant(M):
-    p = piece("RubberPlant", (3.13, 4.80, 0))
+    p = piece("RubberPlant", (W - 0.36, 0.40, 0), rz=-PI / 2)
     lathe(p, "Planter", [(0.001, 0), (0.15, 0), (0.156, 0.008), (0.19, 0.38)], M.brass_brushed, solid=0.012)
     cyl(p, "Soil", (0, 0, 0.33), (0, 0, 0.34), 0.178, M.soil)
     trunk = [(0, 0, 0.33), (0.015, 0.0, 0.7), (-0.01, 0.015, 1.1), (0.02, 0.0, 1.45), (0.03, -0.01, 1.66)]
@@ -517,7 +517,7 @@ def rubber_plant(M):
 
 
 def snake_plant(M):
-    p = piece("SnakePlant", (0.30, 0.235, 0))
+    p = piece("SnakePlant", (0.31, 0.31, 0))
     lathe(p, "Pot", [(0.001, 0), (0.12, 0), (0.126, 0.008), (0.15, 0.31)], M.ceramic_cream, solid=0.012)
     cyl(p, "Soil", (0, 0, 0.27), (0, 0, 0.28), 0.14, M.soil)
     rnd = random.Random(4)

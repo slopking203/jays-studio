@@ -201,7 +201,7 @@ def torus(p, name, R, r, mat, loc=(0, 0, 0), rot=(0, 0, 0), seg=64, tube=16, fla
         for j in range(tube):
             a, b = i * tube + j, i * tube + (j + 1) % tube
             c, d = ((i + 1) % seg) * tube + (j + 1) % tube, ((i + 1) % seg) * tube + j
-            faces.append((a, d, c, b))
+            faces.append((a, b, c, d))
     me = mesh_from(name, verts, faces)
     o = add_obj(p, name, me, loc=loc, rot=rot)
     me.materials.append(pick(mat))
@@ -655,6 +655,50 @@ def m_floor(name, L=1.3, rowH=0.14):
     h = t.math("ADD", t.math("MULTIPLY", seam, 1.0), t.math("ADD", t.math("MULTIPLY", g, 0.06), t.math("MULTIPLY", pores, 0.04)))
     t.bump(h, 0.5, 0.0012)
     t.set(Coat_Weight=0.3, Coat_Roughness=0.22)
+    return t.mat
+
+
+def m_tile(name, hexcol, w=0.15, h=0.075, grout="#CFC8B8", gap=0.0025, vary=0.12, rough=0.12, floor=False, brick=True, coat=0.5):
+    """Glazed tile laid by room position, each one a slightly different shade, with grout sunk between."""
+    t = NT(name)
+    g = t.n("ShaderNodeNewGeometry")
+    sep = t.n("ShaderNodeSeparateXYZ")
+    t.link(g.outputs["Position"], sep.inputs[0])
+    U = sep.outputs[0] if floor else t.math("ADD", sep.outputs[0], sep.outputs[1])
+    V = sep.outputs[1] if floor else sep.outputs[2]
+    v = t.math("DIVIDE", V, h)
+    row = t.math("FLOOR", v)
+    u = t.math("ADD", t.math("DIVIDE", U, w), t.math("MULTIPLY", t.math("MODULO", row, 2.0), 0.5 if brick else 0.0))
+    fu, fv = t.math("FRACT", u), t.math("FRACT", v)
+    du = t.math("MULTIPLY", t.math("MINIMUM", fu, t.math("SUBTRACT", 1.0, fu)), w)
+    dv = t.math("MULTIPLY", t.math("MINIMUM", fv, t.math("SUBTRACT", 1.0, fv)), h)
+    on = t.maprange(t.math("MINIMUM", du, dv), gap * 0.5, gap * 0.5 + 0.0016, 0, 1, smooth=True)
+    c = t.n("ShaderNodeCombineXYZ")
+    t.link(t.math("FLOOR", u), c.inputs[0])
+    t.link(row, c.inputs[1])
+    wn = t.n("ShaderNodeTexWhiteNoise", noise_dimensions="2D")
+    t.link(c.outputs[0], wn.inputs["Vector"])
+    cloud = t.noise(g.outputs["Position"], 22.0, 3, 0.6)
+    val = t.math("MULTIPLY", t.maprange(wn.outputs["Value"], 0, 1, 1 - vary, 1 + vary), t.maprange(cloud, 0.25, 0.75, 0.93, 1.06))
+    m = t.n("ShaderNodeMix", data_type="RGBA")
+    m.inputs[6].default_value = hexlin(grout)
+    t.link(t.value_mul(_rgb(t, hexlin(hexcol)), val), m.inputs[7])
+    t.link(on, m.inputs[0])
+    t.link(m.outputs[2], t.bsdf.inputs["Base Color"])
+    t.link(t.maprange(on, 0, 1, 0.85, rough), t.bsdf.inputs["Roughness"])
+    t.link(t.math("MULTIPLY", on, coat), t.bsdf.inputs["Coat Weight"])
+    t.bump(t.math("ADD", on, t.math("MULTIPLY", cloud, 0.25)), 0.5, 0.0015)
+    return t.mat
+
+
+def m_quartz(name, hexcol="#E9E4D9"):
+    t = NT(name)
+    co = t.obj_coords()
+    fl = t.noise(t.obj_coords((160, 160, 160)), 1.0, 1, 0.5)
+    vein = t.math("ABSOLUTE", t.math("SUBTRACT", t.noise(co, 2.6, 5, 0.62, 1.4), 0.5))
+    val = t.math("MULTIPLY", t.maprange(fl, 0.3, 0.7, 0.955, 1.03), t.maprange(vein, 0.0, 0.035, 0.86, 1.0, smooth=True))
+    t.link(t.value_mul(_rgb(t, hexlin(hexcol)), val), t.bsdf.inputs["Base Color"])
+    t.set(Roughness=0.22, Coat_Weight=0.3, Coat_Roughness=0.1)
     return t.mat
 
 

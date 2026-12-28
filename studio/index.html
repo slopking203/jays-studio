@@ -209,7 +209,7 @@
 </head>
 <body>
 <div id="stage">
-  <canvas id="scene" tabindex="0" aria-label="3D studio apartment. Drag to look around, tap the floor to walk, tap a labelled object to open it. Arrow keys also move."></canvas>
+  <canvas id="scene" tabindex="0" aria-label="3D one-bedroom apartment. Drag to look around, tap the floor to walk, tap a labelled object to open it. Arrow keys also move."></canvas>
 </div>
 <div id="labels"></div>
 <div class="tvplayer" id="tvPlayer" hidden></div>
@@ -397,8 +397,25 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   camera.rotation.order = "YXZ";
 
   const EYE = 1.55;
-  /* The room: x runs 0..6 m left to right, z runs 0 (front wall, windows) to -5.2 (green wall). */
-  const BOUNDS = { x0: 0.3, x1: 5.7, z0: -4.9, z1: -0.3 };
+  /* The apartment, in metres: x runs 0 (TV wall) to 9.75 (behind the bed), z runs 0 (front wall, windows) to -6.4 (kitchen).
+     Three parts: living side (living room, kitchen, entry), bedroom and bathroom. One long wall splits the living side
+     from the other two, with a doorway into each; a second wall splits the bedroom from the bathroom. */
+  const BOUNDS = { x0: 0.3, x1: 9.45, z0: -6.1, z1: -0.3 };
+  const HIGH = 2.743, WALL_X = [5.64, 5.754], WALL_Z = [-4.074, -3.96];
+  const ROOMS = {
+    living: { sheets: ["lfloor", "lshell", "lbig", "lkit", "lprops"], lo: [0, 0, -6.4], hi: [5.64, HIGH, 0] },
+    bedroom: { sheets: ["bfloor", "bshell", "bbig", "bprops"], lo: [5.754, 0, -3.96], hi: [9.75, HIGH, 0], door: [-3.464, -2.55], says: "Opening the bedroom…" },
+    bath: { sheets: ["tshell", "tbig"], lo: [5.754, 0, -6.4], hi: [8.3, HIGH, -4.074], door: [-5.664, -4.80], says: "Opening the bathroom…" }
+  };
+  const roomAt = (x, z) => x < 5.7 ? "living" : z > -4.017 ? "bedroom" : "bath";
+  /* how far along the way from (x0, z0) to (x1, z1) the first wall is: 0 to 1, or 2 when nothing is in between */
+  function wallOnWay(x0, z0, x1, z1) {
+    let at = 2; const dx = x1 - x0, dz = z1 - z0;
+    if ((x0 < 5.697) !== (x1 < 5.697)) { const t = (5.697 - x0) / dx, z = z0 + dz * t; if (![ROOMS.bedroom, ROOMS.bath].some((r) => z > r.door[0] && z < r.door[1])) at = t; }
+    if ((z0 < -4.017) !== (z1 < -4.017)) { const t = (-4.017 - z0) / dz; if (x0 + dx * t > 5.697) at = Math.min(at, t); }
+    return at;
+  }
+  const inSight = (a, b) => wallOnWay(a.x, a.z, b.x, b.z) > 1;
   const C = { charcoal: 0x2E2E2E, green: 0x508B3F, gold: 0xFFC857, paper: 0xf3efe4 };
 
   function canvasTex(w, h, draw) {
@@ -413,13 +430,14 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   const V = (p) => new THREE.Vector3(p[0], p[1], p[2]);
   const centre = (pts) => pts.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
 
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
   /* ---------- load the model ---------- */
   const MODEL = "model/";
-  const SHEETS = ["floor", "shell", "big", "props"];
-  let got = 0;
-  const step = () => { got++; $("loadBar").style.width = Math.round(100 * got / (SHEETS.length + 2)) + "%"; };
+  let got = 0, steps = ROOMS.living.sheets.length + 2;
+  const step = () => { got++; $("loadBar").style.width = Math.min(100, Math.round(100 * got / steps)) + "%"; };
   const texLoader = new THREE.TextureLoader();
-  const sheet = (name) => new Promise((res, rej) => texLoader.load(MODEL + name + (LITE ? "-1k" : "-2k") + ".jpg", (t) => {
+  const sheet = (name) => new Promise((res, rej) => texLoader.load(MODEL + name + "-" + quality + ".webp", (t) => {
     t.flipY = false; t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(LITE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()); step(); res(t);
   }, undefined, rej));
 
@@ -428,8 +446,10 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
      fabric, wood, rug and paint go smooth up close. This lays a small repeating grain over them. It is placed
      by where a surface sits in the room, looked up from three sides and blended by which way the surface faces,
      so it never stretches or shows a seam. It only nudges the baked color up and down around its own value, and
-     it fades to nothing with distance. The grain is drawn here at load. detail-full/lite.json (model-src/detail.py)
-     says what each part of the model is made of. Lite looks up one side instead of three, from a smaller picture. */
+     it fades to nothing with distance. The grain is drawn here at load. Every corner of the model says what it is made
+     of (_detail, from model-src/bake.py). Lite looks up one side instead of three, from a smaller picture.
+     Big marks (dents, mug rings, creases, worn edges, dust in corners) are painted into the sheets. Hairline scratches,
+     specks of dust and lint are too thin for them, so WORN lays those on top from a second repeating picture. */
   const DETAIL = [        // grain: 0 wood, 1 weave, 2 paint, 3 pile;  size of one repeat in metres along, across;  strength
     [0, 1, 1, 0],             //  0 nothing: metal, glass, screens, prints, leaves
     [0, 0.64, 0.16, 0.30],    //  1 walnut
@@ -442,7 +462,15 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     [2, 0.36, 0.36, 0.085],   //  8 painted walls and ceiling
     [2, 0.11, 0.11, 0.15],    //  9 powder-coated metal and textured plastic
     [1, 0.07, 0.07, 0.12],    // 10 cloth book covers
-    [0, 0.80, 0.20, 0.26]     // 11 oak floor
+    [0, 0.80, 0.20, 0.26],    // 11 oak floor
+    [2, 0.11, 0.11, 0.05],    // 12 steel, aluminium
+    [2, 0.36, 0.36, 0.04],    // 13 gloss plastic and glass
+    [2, 0.36, 0.36, 0.03],    // 14 tile, ceramic, quartz
+    [2, 0.11, 0.11, 0]        // 15 brass and gold lacquer: clean
+  ];
+  const WORN = [          // hairline scratches, dust on upward faces, deeper marks, and how bright a scratch shows
+    [0, 0, 0, 1], [0.60, 0.10, 0.60, 1.8], [0.15, 0.12, 0.20, 1.8], [0, 0.26, 0, 1], [0, 0.10, 0, 1], [0, 0.12, 0, 1], [0, 0.12, 0, 1], [0, 0.06, 0, 1],
+    [0.05, 0, 0.10, 0.8], [0.25, 0.30, 0.25, 2.4], [0.15, 0.20, 0.10, 1.6], [0.50, 0.05, 0.55, 1.35], [0.22, 0.06, 0.05, 1.35], [0.20, 0.35, 0, 2.6], [0.10, 0.05, 0.12, 0.75], [0.05, 0.015, 0, 1.2]
   ];
   function grainTexture(N) {
     const TAU = Math.PI * 2, out = new Uint8Array(N * N * 4), h = new Float32Array(N * N), g = new Float32Array(N * N);
@@ -507,58 +535,124 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     t.generateMipmaps = true; t.anisotropy = Math.min(LITE ? 1 : 2, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true;
     return t;
   }
-  /* The arc lamp's shade hangs at eye level where you walk past the sofa, so up close it filled the screen.
-     It turns see-through within about a metre instead. (Nothing else on this sheet stands inside its box.) */
-  function fadeLamp(mat) {
-    const inner = mat.onBeforeCompile, own = Object.prototype.hasOwnProperty.call(mat, "onBeforeCompile");
-    mat.onBeforeCompile = (sh, r) => {
-      if (own) inner(sh, r);
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoom;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoom = (modelMatrix * vec4(position, 1.0)).xyz;");
-      sh.uniforms.eyeAt = { value: camera.position };
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 eyeAt; varying vec3 vRoom;")
-        .replace("#include <map_fragment>", `
-        if (vRoom.y > 0.9 && all(greaterThan(vRoom.xz, vec2(2.5, -3.45))) && all(lessThan(vRoom.xz, vec2(3.75, -1.1)))) {
-          float seen = smoothstep(0.75, 1.0, distance(vRoom, eyeAt));
-          if (seen < 0.999 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= seen) discard;
-        }
-        #include <map_fragment>`);
-    };
-    mat.customProgramCacheKey = () => "lamp" + own;
-  }
-  let grain = null;
-  /* gives one mesh of the model its grain; the mesh keeps its plain baked look if the list doesn't fit it */
-  function addDetail(mesh, info) {
-    const geo = mesh.geometry, runs = info && info.meshes[mesh.name];
-    if (!grain || !runs || runs[0] !== geo.attributes.position.count) return;
-    const a = new Int8Array(runs[0] * 4); let at = 0, any = false;
-    for (let r = 1; r < runs.length; r += 2) {              // [part, how many vertices] pairs
-      const p = info.parts[runs[r]]; any = any || p[0] > 0;
-      for (let i = 0; i < runs[r + 1]; i++, at += 4) { a[at] = p[0]; a[at + 1] = p[1]; a[at + 2] = p[2]; a[at + 3] = (runs[r] * 37) % 120; }
+  /* the repeating picture of fine wear, 62 cm across: red = hairline scratches, green = dust and lint, blue = deeper marks */
+  function wearTexture(N) {
+    let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, bell = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.87, long = (s) => Math.exp(bell() * s);
+    const cv = document.createElement("canvas"); cv.width = cv.height = N; const c = cv.getContext("2d"), px = N / 1024;
+    c.fillStyle = "#000"; c.fillRect(0, 0, N, N); c.globalCompositeOperation = "lighter"; c.lineCap = "round";
+    const around = (x, y, r, f) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (x + i * N > -r && x + i * N < N + r && y + j * N > -r && y + j * N < N + r) { c.save(); c.translate(i * N, j * N); f(); c.restore(); } };
+    function lines(n, col, reach, w0, w1, curve, clusters) {
+      const hubs = []; for (let i = 0; i < clusters; i++) hubs.push([rnd(), rnd(), rnd() * Math.PI]);
+      for (let k = 0; k < n; k++) {
+        const h = hubs[rnd() * clusters | 0], x = (h[0] + bell() * 0.13) * N, y = (h[1] + bell() * 0.13) * N, a = rnd() < 0.75 ? h[2] + bell() * 0.35 : rnd() * Math.PI, L = N * reach * 0.7 * long(0.7), b = bell() * curve;
+        const x1 = x + Math.cos(a) * L / 2, y1 = y + Math.sin(a) * L / 2, x2 = x1 + Math.cos(a + b) * L / 2, y2 = y1 + Math.sin(a + b) * L / 2, v = Math.round(70 + 185 * rnd()), w = Math.max(0.8, (w0 + (w1 - w0) * rnd()) * px);
+        around((x + x2) / 2, (y + y2) / 2, L, () => { const g = c.createLinearGradient(x, y, x2, y2), on = col.replace("v", v), off = col.replace("v", 0); g.addColorStop(0, off); g.addColorStop(0.3, on); g.addColorStop(0.7, on); g.addColorStop(1, off); c.strokeStyle = g; c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x1, y1, x2, y2); c.stroke(); });
+      }
     }
-    if (!any) return;
-    geo.setAttribute("detail", new THREE.BufferAttribute(a, 4));
-    if (!geo.attributes.normal) geo.computeVertexNormals();
+    lines(300, "rgb(v,0,0)", 0.12, 0.8, 1.9, 0.5, 6); lines(26, "rgb(0,0,v)", 0.10, 1.8, 3.4, 0.7, 5);
+    for (let k = 0; k < 5000; k++) { const r = Math.max(0.35, 0.55 * long(0.45) * px); c.fillStyle = "rgb(0," + Math.round((60 + 170 * rnd()) * Math.min(1, px * 1.4)) + ",0)"; c.fillRect(rnd() * N - r, rnd() * N - r, 2 * r, 2 * r); }
+    c.lineWidth = Math.max(0.7, px); c.strokeStyle = "rgb(0,150,0)";
+    for (let k = 0; k < 150; k++) { let x = rnd() * N, y = rnd() * N, a = rnd() * 6.3; c.beginPath(); c.moveTo(x, y); for (let i = 0; i < 26; i++) { x += Math.cos(a) * 1.6 * px; y += Math.sin(a) * 1.6 * px; c.lineTo(x, y); a += bell() * 0.28; } c.stroke(); }
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(LITE ? 1 : 4, renderer.capabilities.getMaxAnisotropy()); return t;
+  }
+  let grain = null, wear = null;
+
+  /* ---------- reflections ----------
+     Flat things mirror the room properly (planar reflection): the room is drawn a second time, small, from below the floor, and
+     the floor shows that picture, sharp where something touches it and softer the higher up it is, like satin varnish.
+     A second small picture serves whichever other flat thing matters most from where you stand: the kitchen counters, the
+     bathroom counter or the TV glass.
+     Round things can't use a flat mirror. Brass, steel, small screens, and everything in Lite, look the reflection up in six small
+     pictures taken once from the middle of each room. That costs one look-up and no extra drawing, and it is also what the floor
+     and counters fall back to where the device can't keep up. See "keeping the mirrors up to date" for when they are redrawn. */
+  const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat); black.needsUpdate = true;
+  const RF = { eye: { value: new THREE.Vector3() }, pass: { value: 0 }, plane: { value: new THREE.Vector4(0, 1, 0, 0) },     // pass: 1 while a mirror picture is being drawn
+    flat: ["floor", "top"].reduce((o, k) => { o[k] = { map: { value: black }, mat: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2(512, 512) } }; return o; }, {}),
+    floorK: { value: 0 }, K: { counter: { value: 0 }, vanity: { value: 0 }, tv: { value: 0 } }, env: {} };
+  const envOf = (room) => RF.env[room] || (RF.env[room] = { map: { value: null }, k: { value: 0 }, at: { value: new THREE.Vector3() }, lo: { value: new THREE.Vector3().fromArray(ROOMS[room].lo) }, hi: { value: new THREE.Vector3().fromArray(ROOMS[room].hi) } });
+  const MIRROR_GLSL = `
+        uniform vec3 rEye; uniform float rPass; uniform vec4 rPlane; uniform samplerCube rCube; uniform float rCubeK; uniform vec3 rAt, rLo, rHi;
+        vec3 rLin(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
+        vec3 rGlow(vec3 c) { return c * (1.0 + 0.9 * smoothstep(0.45, 0.95, dot(c, vec3(0.3, 0.6, 0.1)))); }       // daylight is brighter than a picture can hold
+        vec3 rRoom(vec3 p, vec3 r, float soft) {                                                                    // the six pictures, fitted to the walls of the room
+          r += vec3(1e-4) * (step(0.0, r) * 2.0 - 1.0); vec3 q = (mix(rLo, rHi, step(0.0, r)) - p) / r; float t = max(0.0, min(q.x, min(q.y, q.z)));
+          return rGlow(rLin(textureCube(rCube, p + r * t - rAt, soft).rgb));
+        }
+        vec3 rFlat(sampler2D pic, mat4 m, vec2 px, vec3 p, vec3 v, float far, float rough, vec2 push) {             // a mirror picture, blurred by how far the reflected thing is from the surface
+          vec4 s = m * vec4(p, 1.0); vec2 at = s.xy / s.w + push; float up = texture2D(pic, at, 2.0).a * 2.0, run = up / max(0.12, abs(dot(v, rPlaneN)));
+          float wide = rough * run / (far + run); vec2 R = vec2(wide, wide * 1.7); float soft = log2(max(1.0, wide * px.x * 0.55)), turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          vec3 sum = vec3(0.0);
+          for (int i = 0; i < 6; i++) { float a = float(i) * 2.39996 + turn, q = sqrt((float(i) + 0.5) / 6.0); sum += rGlow(rLin(texture2D(pic, clamp(at + R * q * vec2(cos(a), sin(a)), 0.002, 0.998), soft).rgb)); }
+          return sum / 6.0;
+        }`;
+  const mirrorUniforms = (sh, room, slot, k) => { const e = envOf(room), f = RF.flat[slot || "top"];
+    Object.assign(sh.uniforms, { rEye: RF.eye, rPass: RF.pass, rPlane: RF.plane, rCube: e.map, rCubeK: e.k, rAt: e.at, rLo: e.lo, rHi: e.hi, rPic: f.map, rMat: f.mat, rPx: f.px, rK: k || { value: 0 } }); };
+  /* glass over a lit screen: the room lies faintly on top of the picture */
+  function glassOver(mat, room, pts, k) {
+    const face = V(pts[1]).sub(V(pts[0])).cross(V(pts[2]).sub(V(pts[0]))).normalize();
+    mat.defines = Object.assign({ GLASS: k ? 2 : 1 }, k && !LITE ? { GLASS_FLAT: 1 } : {});
+    mat.onBeforeCompile = (sh) => {
+      mirrorUniforms(sh, room, "top", k); sh.uniforms.rFace = { value: face };
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRP;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRP = (modelMatrix * vec4(position, 1.0)).xyz;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec3 vRP; uniform sampler2D rPic; uniform mat4 rMat; uniform vec2 rPx; uniform float rK; uniform vec3 rFace; vec3 rPlaneN;` + MIRROR_GLSL)
+        .replace("#include <map_fragment>", `#include <map_fragment>
+        if (rPass < 0.5) { vec3 rv = rEye - vRP; float far = length(rv); rv /= far; vec3 rn = dot(rFace, rv) < 0.0 ? -rFace : rFace; rPlaneN = rn;
+          float F = 0.05 + ${k ? "0.7" : "0.25"} * pow(1.0 - max(0.0, dot(rn, rv)), 5.0); vec3 e = rCubeK > 0.0 ? rRoom(vRP, reflect(-rv, rn), 1.0) * rCubeK : vec3(0.0);
+          #ifdef GLASS_FLAT
+          if (rK > 0.0) e = mix(e, rFlat(rPic, rMat, rPx, vRP, rv, far, 0.010, vec2(0.0)), rK);
+          #endif
+          diffuseColor.rgb = diffuseColor.rgb * (1.0 - F) + e * F * ${k ? "1.2" : "0.7"}; }`);
+    };
+    return mat;
+  }
+  /* corners that sit in the same place but belong to different patches of the picture sheet share one direction, or round metal would show facets in its reflections */
+  function smoothSeams(geo) {
+    const p = geo.attributes.position, n = geo.attributes.normal.array, N = p.count, at = p.array, all = p.isInterleavedBufferAttribute, w = all ? p.data.stride : p.itemSize, o = all ? p.offset : 0, src = all ? p.data.array : at, first = new Map(), next = new Int32Array(N).fill(-1), out = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { const j = i * w + o, k = (src[j] + 40000) * 1e10 + (src[j + 1] + 40000) * 1e5 + src[j + 2] + 40000, f = first.get(k); if (f === undefined) first.set(k, i); else { next[i] = next[f]; next[f] = i; } }
+    first.forEach((f) => { for (let a = f; a >= 0; a = next[a]) { let x = 0, y = 0, z = 0; for (let b = f; b >= 0; b = next[b]) if (n[a * 3] * n[b * 3] + n[a * 3 + 1] * n[b * 3 + 1] + n[a * 3 + 2] * n[b * 3 + 2] > 0.72) { x += n[b * 3]; y += n[b * 3 + 1]; z += n[b * 3 + 2]; } const l = Math.hypot(x, y, z) || 1; out[a * 3] = x / l; out[a * 3 + 1] = y / l; out[a * 3 + 2] = z / l; } });
+    n.set(out);
+  }
+  /* gives one mesh of the model its grain and fine wear */
+  function addDetail(mesh, room, sheetName) {
+    const geo = mesh.geometry, d = geo.attributes._detail; if (!grain || !d) return;
+    geo.setAttribute("detail", d); geo.deleteAttribute("_detail");                       // material, grain direction, turn + 45, offset
+    if (!geo.attributes.normal) { geo.computeVertexNormals(); smoothSeams(geo); }
+    const onFloor = /floor|tshell/.test(sheetName), onTop = /lkit|tbig/.test(sheetName);
+    mesh.material.defines = Object.assign({ MIRRORS: 1 }, !LITE && (onFloor || onTop) ? { FLAT_MIRROR: 1 } : {});
     mesh.material.onBeforeCompile = (sh) => {
+      mirrorUniforms(sh, room, onFloor ? "floor" : "top", onFloor ? RF.floorK : sheetName === "tbig" ? RF.K.vanity : RF.K.counter); sh.uniforms.rLevel = { value: onFloor ? 0 : sheetName === "tbig" ? 0.865 : 0.915 };
       sh.uniforms.grainMap = { value: grain };
+      sh.uniforms.wearMap = { value: wear };
+      sh.uniforms.wornKinds = { value: WORN.map((k) => new THREE.Vector4(k[0], k[1], k[2], k[3])) };
       sh.uniforms.grainKinds = { value: DETAIL.map((k) => new THREE.Vector4(k[0], k[1], k[2], k[3])) };
       sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
         attribute vec4 detail;                                    // material, grain direction, turn in degrees, offset
-        uniform vec4 grainKinds[${DETAIL.length}];
-        varying vec3 vGrainP; varying vec3 vGrainN; varying vec4 vGrainMix;`)
+        uniform vec4 grainKinds[${DETAIL.length}]; uniform vec4 wornKinds[${WORN.length}];
+        varying vec3 vGrainP; varying vec3 vGrainN; varying vec4 vGrainMix; varying vec3 vFineP; varying vec4 vWorn; varying vec3 vFineN;
+        #ifdef MIRRORS
+        varying vec4 vRP; varying vec3 vRN;
+        #endif`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>
         vec4 gk = grainKinds[int(detail.x + 0.5)];
         vec3 gp = (modelMatrix * vec4(position, 1.0)).xyz, gn = mat3(modelMatrix) * normal;
-        float gc = cos(radians(detail.z)), gs = sin(radians(detail.z));       // line up with furniture that stands at an angle
+        #ifdef MIRRORS
+        vRP = vec4(gp, detail.x); vRN = gn;
+        #endif
+        float gc = cos(radians(detail.z - 45.0)), gs = sin(radians(detail.z - 45.0));       // line up with furniture that stands at an angle
         gp.xz = vec2(gc * gp.x - gs * gp.z, gs * gp.x + gc * gp.z);
         gn.xz = vec2(gc * gn.x - gs * gn.z, gs * gn.x + gc * gn.z);
+        vFineP = gp / 0.62 + detail.w * vec3(0.21, 0.37, 0.55); vWorn = wornKinds[int(detail.x + 0.5)]; vFineN = gn;
         if (detail.y > 1.5) { gp = gp.zyx; gn = gn.zyx; } else if (detail.y > 0.5) { gp = gp.yxz; gn = gn.yxz; }   // x now runs along the grain
         vGrainP = gp / gk.yzz + detail.w * vec3(0.37, 0.61, 0.23);
         vGrainN = gn;
         vGrainMix = 2.0 * gk.w * vec4(equal(vec4(gk.x), vec4(0.0, 1.0, 2.0, 3.0)));`);
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-        uniform sampler2D grainMap;
-        varying vec3 vGrainP; varying vec3 vGrainN; varying vec4 vGrainMix;`)
+        uniform sampler2D grainMap; uniform sampler2D wearMap;
+        varying vec3 vGrainP; varying vec3 vGrainN; varying vec4 vGrainMix; varying vec3 vFineP; varying vec4 vWorn; varying vec3 vFineN;
+        #ifdef MIRRORS
+        varying vec4 vRP; varying vec3 vRN; uniform sampler2D rPic; uniform mat4 rMat; uniform vec2 rPx; uniform float rK, rLevel; vec3 rPlaneN;` + MIRROR_GLSL + `
+        #endif`)
         .replace("#include <map_fragment>", `#include <map_fragment>
         vec3 gw = abs(normalize(vGrainN));
         ${LITE ? `
@@ -569,33 +663,75 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
         if (gw.x > 0.004) gd += texture2D(grainMap, vGrainP.yz) * gw.x;
         if (gw.y > 0.004) gd += texture2D(grainMap, vGrainP.xz) * gw.y;
         if (gw.z > 0.004) gd += texture2D(grainMap, vGrainP.xy) * gw.z;`}
-        diffuseColor.rgb *= 1.0 + dot(gd - 0.5, vGrainMix);`);
+        diffuseColor.rgb *= 1.0 + dot(gd - 0.5, vGrainMix);
+        /* fine wear, in patches so it doesn't look printed on. Gone by 4.5 metres away, where it is too small to see. */
+        if (gl_FragCoord.w > 0.222) {
+        vec3 fw = abs(vFineN); vec2 fuv = fw.y > max(fw.x, fw.z) ? vFineP.xz : fw.z > fw.x ? vFineP.xy : vFineP.zy;
+        vec3 fd = texture2D(wearMap, fuv).rgb;
+        float close_ = smoothstep(0.222, 0.30, gl_FragCoord.w), patchy = 0.35 + 0.65 * smoothstep(-0.5, 0.6, sin(fuv.x * 1.9 + 2.1 * sin(fuv.y * 1.3)) * sin(fuv.y * 2.3 + 1.7 * sin(fuv.x * 0.9))); fd *= close_;
+        diffuseColor.rgb *= mix(1.0, vWorn.w, fd.r * vWorn.x * patchy) * (1.0 - 0.65 * fd.b * vWorn.z * patchy);
+        diffuseColor.rgb += (vec3(0.02) + diffuseColor.rgb * 1.2) * fd.g * vWorn.y * 2.0 * smoothstep(0.5, 0.95, normalize(vFineN).y);
+        }
+        #ifdef MIRRORS
+        if (rPass > 0.5) diffuseColor.a = clamp(dot(rPlane, vec4(vRP.xyz, 1.0)) * 0.5, 0.0, 1.0);                  // a mirror picture also notes how far each thing is from the mirror
+        else if (vRP.w > 10.5) {
+          vec3 rv = rEye - vRP.xyz; float far = length(rv); rv /= far; vec3 rn = normalize(vRN); float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)), lit = smoothstep(0.004, 0.10, lum), kind = floor(vRP.w + 0.5);
+          if (kind == 11.0 || kind == 14.0) {                                                                      // satin floorboards; tile, stone and china
+            if (rn.y > 0.98 && (kind == 11.0 || rCubeK > 0.0)) {
+              float F = 0.17 + 0.80 * pow(1.0 - clamp(rv.y, 0.0, 1.0), 2.2), rough = kind == 11.0 ? 0.013 + 0.03 * (gd.r - 0.5) : 0.007; rPlaneN = vec3(0.0, 1.0, 0.0);
+              vec3 e = rCubeK > 0.0 ? rRoom(vRP.xyz, reflect(-rv, rPlaneN), kind == 11.0 ? ${LITE ? "1.7" : "2.2"} : ${LITE ? "0.6" : "1.6"}) : diffuseColor.rgb; e = mix(diffuseColor.rgb, e, 0.55 * rCubeK * lit);
+              #ifdef FLAT_MIRROR
+              if (rK > 0.0 && abs(vRP.y - rLevel) < 0.006) e = mix(e, rFlat(rPic, rMat, rPx, vRP.xyz, rv, far, rough, (gd.rg - 0.5) * (kind == 11.0 ? 0.004 : 0.0)), rK);
+              #endif
+              diffuseColor.rgb = mix(diffuseColor.rgb, e, F * (0.35 + 0.65 * lit));
+            }
+          } else if (rCubeK > 0.0) {                                                                               // brass 15, steel 12, gloss 13
+            float edge = pow(1.0 - clamp(dot(rn, rv), 0.0, 1.0), 5.0), top = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+            vec3 e = rRoom(vRP.xyz, reflect(-rv, rn), kind == 15.0 ? 2.2 : kind == 12.0 ? 2.4 : 1.2) * lit;
+            if (kind == 13.0) diffuseColor.rgb = mix(diffuseColor.rgb, e, (0.045 + 0.6 * edge) * rCubeK);
+            else { vec3 tint = kind == 15.0 ? vec3(1.0, 0.47, 0.035) : diffuseColor.rgb / (top + 0.12); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3((kind == 15.0 ? 0.62 : 0.42) * lit), e, kind == 15.0 ? 0.5 : 0.6) * mix(tint, vec3(1.0), edge * 0.6) * 1.25, (kind == 15.0 ? 0.46 * (1.0 - smoothstep(0.42, 0.75, lum)) : 0.26) * rCubeK); }
+          }
+        }
+        #endif`);
     };
   }
 
   const gltfLoader = new THREE.GLTFLoader();
   if (window.MeshoptDecoder) gltfLoader.setMeshoptDecoder(window.MeshoptDecoder);
-  Promise.all([
-    new Promise((res, rej) => gltfLoader.load(MODEL + "studio-" + quality + ".glb", (g) => { step(); res(g); }, undefined, rej)),
-    fetch(MODEL + "meta.json").then((r) => { if (!r.ok) throw new Error("meta"); step(); return r.json(); }),
-    Promise.all(SHEETS.map(sheet)),
-    fetch(MODEL + "detail-" + quality + ".json").then((r) => r.ok ? r.json() : null).catch(() => null)   // the room still opens without it
-  ]).then((r) => {
-    const T = {}; SHEETS.forEach((n, i) => { T[n] = r[2][i]; });
-    if (r[3]) grain = grainTexture(LITE ? 256 : 512);
-    boot(r[0], r[1], T, r[3]);
+  /* one room's model and its picture sheets */
+  function loadRoom(name) {
+    return Promise.all([
+      new Promise((res, rej) => gltfLoader.load(MODEL + name + "-" + quality + ".glb", (g) => { step(); res(g.scene); }, undefined, rej)),
+      Promise.all(ROOMS[name].sheets.map(sheet))
+    ]).then((r) => { const T = {}; ROOMS[name].sheets.forEach((n, i) => { T[n] = r[1][i]; }); return { group: r[0], T }; });
+  }
+  /* the living side opens first; the bedroom and the bathroom follow (see "the other rooms") */
+  Promise.all([loadRoom("living"), fetch(MODEL + "meta.json").then((r) => { if (!r.ok) throw new Error("meta"); step(); return r.json(); })]).then((r) => {
+    grain = grainTexture(LITE ? 256 : 512); wear = wearTexture(LITE ? 512 : 1024);
+    boot(r[0], r[1]);
     const ld = $("loading"); ld.classList.add("out"); setTimeout(() => { ld.hidden = true; }, 450);
   }).catch((err) => { $("loading").hidden = true; $("fallback").hidden = false; if (window.console) console.error(err); });
 
-  function boot(gltf, meta, T, detail) {
+  function boot(living, meta) {
   const dyn = {};
-  scene.add(gltf.scene);
-  gltf.scene.traverse((o) => {
-    if (!o.isMesh) return;
-    const m = o.name.match(/^(?:full|lite)_([a-z]+)/);
-    if (m && T[m[1]]) { o.material = new THREE.MeshBasicMaterial({ map: T[m[1]] }); addDetail(o, detail); if (m[1] === "props") fadeLamp(o.material); return; }
-    dyn[o.name] = o;
-  });
+  function furnish(name, r) {                              // puts a loaded room in place, painted with its sheets
+    const g = r.group; g.name = name; ROOMS[name].group = g; scene.add(g); g.updateMatrixWorld(true);
+    g.traverse((o) => {
+      if (!o.isMesh) return; o.matrixAutoUpdate = false;
+      const m = o.name.match(/^(?:mid|lite)_([a-z]+)/);
+      if (m && r.T[m[1]]) { o.material = new THREE.MeshBasicMaterial({ map: r.T[m[1]] }); addDetail(o, name, m[1]); o.renderOrder = /floor|shell/.test(m[1]) ? -1 : -2; return; }     // what stands in the room first, then only the floor and wall still showing
+      dyn[o.name] = o; o.matrixAutoUpdate = true;
+      if (/^pane/.test(o.name)) o.material = screenMat(skyTex);
+    });
+    const gap = { living: [4.45, 5.364, -6.44], bedroom: [8.52, 9.28, -3.985] }[name];             // darkness behind a closed door, so its gaps don't glow
+    if (gap) { const m = new THREE.Mesh(new THREE.PlaneGeometry(gap[1] - gap[0] + 0.06, 2.06), new THREE.MeshBasicMaterial({ color: 0x15120f })); m.position.set((gap[0] + gap[1]) / 2, 1.03, gap[2]); g.add(m); }
+    /* the lit arcade sign and laptop screen: too small on the sheets to stay sharp, so each hangs here as its own picture */
+    Object.keys(meta.art || {}).forEach((k) => {
+      if ((k === "laptop" ? "bedroom" : "living") !== name) return; const q = meta.art[k], b = new THREE.BufferGeometry();
+      b.setAttribute("position", new THREE.BufferAttribute(new Float32Array([].concat(q[0], q[1], q[2], q[3])), 3)); b.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2)); b.setIndex([0, 1, 2, 0, 2, 3]);
+      const m = new THREE.Mesh(b, new THREE.MeshBasicMaterial({ map: texLoader.load(MODEL + k + ".webp", (t) => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.needsUpdate = true; }), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); if (k === "laptop") glassOver(m.material, name, q); g.add(m);
+    });
+  }
   const S = {};                                           // each live screen's four corners in the room
   Object.keys(meta.screens).forEach((k) => { S[k] = meta.screens[k].map(V); });
   const P = meta.pieces;
@@ -606,7 +742,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     grd.addColorStop(0, "#bcd9f2"); grd.addColorStop(0.62, "#eef4f6"); grd.addColorStop(0.63, "#c9d6b4"); grd.addColorStop(1, "#9db58a");
     g.fillStyle = grd; g.fillRect(0, 0, w, h);
   });
-  Object.keys(dyn).forEach((k) => { if (/^pane/.test(k)) dyn[k].material = screenMat(skyTex); });
+  furnish("living", living);
 
   /* ============================================================
      INTERACTIVE OBJECTS
@@ -716,10 +852,10 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       staticClock += dt; if (staticClock > 0.09) { staticClock = 0; drawTV(); }
     };
     drawTV();
-    dyn.screen_tv.material = screenMat(tex);
+    dyn.screen_tv.material = glassOver(screenMat(tex), "living", meta.screens.screen_tv, RF.K.tv);
     const c0 = centre(S.screen_tv.map((p) => p.clone()));
     register("tv", "TV", 0.03, [2.55, EYE, c0.z], [c0.x, c0.y, c0.z]);
-    interactives[interactives.length - 1].fit = 1.55;
+    interactives[interactives.length - 1].fit = 1.6;
   })();
 
   /* Remote on the coffee table -> next TV channel */
@@ -740,7 +876,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     tex.flipY = true; tex.needsUpdate = true;
     face.rotation.order = "YXZ"; face.rotation.y = -28 * Math.PI / 180; face.rotation.x = -Math.PI / 2;
     face.position.set((b.min[0] + b.max[0]) / 2, b.max[1] + 0.0015, (b.min[2] + b.max[2]) / 2);
-    scene.add(face);
+    ROOMS.living.group.add(face);
   })();
 
   /* Phone on the ring-light tripod -> TikTok */
@@ -764,10 +900,10 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   const arcadeScreen = dyn.screen_arcade;
   let arcadeStick = null, arcadeBtns = [], cabCanvas = null, cabTex = null;   // joystick pivot and buttons, for playing on the cabinet
   (function () {
-    const deckN = new THREE.Vector3(0, 0.927, 0.375);                          // the control deck leans toward you
+    const deckN = new THREE.Vector3(-0.375, 0.927, 0);                         // the control deck leans toward you; the cabinet faces the TV wall (-x)
     if (dyn.move_stick) {
       dyn.move_stick.material = new THREE.MeshBasicMaterial({ color: 0xe9b64c });
-      arcadeStick = new THREE.Group(); arcadeStick.position.copy(V(meta.movers.stick)).addScaledVector(deckN, -0.045); scene.add(arcadeStick);
+      arcadeStick = new THREE.Group(); arcadeStick.position.copy(V(meta.movers.stick)).addScaledVector(deckN, -0.045); ROOMS.living.group.add(arcadeStick);
       arcadeStick.updateMatrixWorld(true); arcadeStick.attach(dyn.move_stick);
     }
     for (let i = 0; i < 6; i++) {
@@ -785,15 +921,16 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       c.fillStyle = "#FFC857"; [[9, 3], [10, 3], [10, 4], [10, 5]].forEach((p) => c.fillRect(p[0] * px + 1, p[1] * px + 1, px - 2, px - 2));
       c.fillStyle = "#f3efe4"; c.font = "bold 22px Courier New, monospace"; c.textAlign = "center"; c.fillText("PRESS START", w / 2, 30);
     })(cabCanvas.getContext("2d"), cabCanvas.width, cabCanvas.height);
-    arcadeScreen.material = screenMat(tex);
+    arcadeScreen.material = glassOver(screenMat(tex), "living", meta.screens.screen_arcade);
     const c = centre(S.screen_arcade.map((p) => p.clone()));
-    register("arcade", "Arcade", 0.0, [c.x + 0.25, EYE, c.z + 1.25], [c.x, c.y - 0.1, c.z]);
+    register("arcade", "Arcade", 0.0, [c.x - 1.25, EYE, c.z], [c.x, c.y - 0.1, c.z]);
   })();
 
   /* Laptop on the desk -> projects */
-  register("laptop", "Laptop", 0.06, [2.75, EYE, -3.75], [2.0, 0.9, -4.85]);
+  register("laptop", "Laptop", 0.06, [7.28, EYE, -0.72], [6.1, 0.88, -1.1]);
 
   /* Framed poster over the bed -> about/contact */
+  let frameMat = null;
   (function () {
     const tex = canvasTex(400, 520, (c, w, h) => {
       c.fillStyle = "#2E2E2E"; c.fillRect(0, 0, w, h);
@@ -810,9 +947,9 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       c.drawImage(photo, 88, 88, 224, 224); c.restore(); tex.needsUpdate = true;
     };
     photo.src = "/img/jay.jpg";
-    dyn.screen_frame.material = screenMat(tex);
+    frameMat = screenMat(tex);                                   // the frame hangs in the bedroom, which arrives a little later
     const c = centre(S.screen_frame.map((p) => p.clone()));
-    register("frame", "Poster", 0.0, [3.55, EYE, -3.45], [c.x, c.y, c.z]);
+    register("frame", "Poster", 0.0, [7.3, EYE, -1.9], [c.x, c.y - 0.12, c.z]);
   })();
 
   /* The ebook on its easel, on the table behind the sofa -> free ebook signup */
@@ -836,16 +973,108 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     img.src = "../ebook/cover-3d.jpg";
     dyn.screen_ebook.material = screenMat(cover);
     const a = S.screen_ebook, c = centre(a.map((p) => p.clone())), n = a[1].clone().sub(a[0]).cross(a[3].clone().sub(a[0])).normalize();
-    register("ebook", "Ebook", 0.04, [c.x + n.x * 1.15, EYE, c.z + n.z * 1.15], [c.x, c.y - 0.12, c.z]);
+    register("ebook", "Ebook", 0.04, [c.x + n.x * 1.1, EYE, c.z + n.z * 1.1], [c.x, c.y - 0.12, c.z]);
   })();
 
-  /* ---------- furniture you can't walk through ---------- */
-  const SOLID = ["Sofa", "SofaConsole", "CoffeeTable", "Console", "Bed", "Bench", "Nightstand", "Desk", "Chair", "Bookshelf", "Arcade", "Pouf",
-    "RubberPlant", "SnakePlant", "Tripod"];
-  const TALL = { Bookshelf: 0.45, Arcade: 0.4, RubberPlant: 0.4 };          // these reach eye level, so stop a bit further off
-  const walls = SOLID.filter((k) => P[k]).map((k) => { const d = TALL[k] || 0.2; return [P[k].min[0] - d, P[k].max[0] + d, P[k].min[2] - d, P[k].max[2] + d]; });
-  walls.push([3.52 - 0.35, 3.52 + 0.35, -3.16 - 0.35, -3.16 + 0.35]);       // the arc lamp's base
-  const blocked = (x, z) => walls.some((w) => x > w[0] && x < w[1] && z > w[2] && z < w[3]);
+  /* ---------- furniture and walls you can't walk through ---------- */
+  const SOLID = ["Sofa", "SofaConsole", "CoffeeTable", "Console", "Bed", "Bench", "Nightstand", "Desk", "Chair", "Bookshelf", "Arcade", "Pouf", "RubberPlant", "SnakePlant", "Tripod",
+    "Fridge", "Cabinets", "Range", "Dishwasher", "Island", "Stool0", "Stool1", "Vanity", "Toilet", "Tub", "TowelShelf", "BedroomDoor", "BathDoor"];
+  const NEAR = { Bookshelf: 0.42, Arcade: 0.36, RubberPlant: 0.36, Fridge: 0.32, Tub: 0.24, Chair: 0.10, Bed: 0.16, Stool0: 0.08, Stool1: 0.08, Island: 0.15, SofaConsole: 0.15, Tripod: 0.10, BedroomDoor: 0.17, BathDoor: 0.15 };   // how close you can get, where 20 cm isn't right: further from what reaches eye level
+  const walls = SOLID.filter((k) => P[k]).map((k) => { const d = NEAR[k] || 0.2; return [P[k].min[0] - d, P[k].max[0] + d, P[k].min[2] - d, P[k].max[2] + d]; });
+  walls.push([3.52 - 0.28, 3.52 + 0.28, -3.35 - 0.28, -3.35 + 0.28]);       // the arc lamp's base
+  (function () {                                                            // the walls themselves, with a gap at each open doorway
+    const g = 0.2, x0 = WALL_X[0] - g, x1 = WALL_X[1] + g, a = ROOMS.bath.door, b = ROOMS.bedroom.door;
+    walls.push([x0, x1, -9, a[0] + g], [x0, x1, a[1] - g, b[0] + g], [x0, x1, b[1] - g, 9]);
+    walls.push([x0, 99, WALL_Z[0] - g, WALL_Z[1] + g], [8.3 - g, 99, -9, WALL_Z[1]]);
+  })();
+  const shut = (x, z) => x > 5.5 && !ROOMS[roomAt(Math.max(x, 5.71), z)].group;     // a room that isn't here yet can't be walked into
+  const blocked = (x, z) => shut(x, z) || walls.some((w) => x > w[0] && x < w[1] && z > w[2] && z < w[3]);
+
+  /* ---------- finding the way ----------
+     The floor as squares of 6 cm. route() gives the corners to walk through, around the furniture and through doorways. */
+  const GRID = { s: 0.06, w: 163, h: 107 }; let open = null;
+  const cellOf = (x, z) => clamp(Math.floor(x / GRID.s), 0, GRID.w - 1) + clamp(Math.floor(-z / GRID.s), 0, GRID.h - 1) * GRID.w;
+  const cellAt = (i) => ({ x: (i % GRID.w + 0.5) * GRID.s, z: -(Math.floor(i / GRID.w) + 0.5) * GRID.s });
+  const okAt = (x, z) => x >= BOUNDS.x0 && x <= BOUNDS.x1 && z >= BOUNDS.z0 && z <= BOUNDS.z1 && !blocked(x, z);
+  function straight(a, b) { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.04); for (let i = 1; i < n; i++) if (!okAt(a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n)) return false; return true; }
+  function route(from, to) {
+    if (!open) { open = new Uint8Array(GRID.w * GRID.h); for (let i = 0; i < open.length; i++) { const p = cellAt(i); open[i] = okAt(p.x, p.z) ? 1 : 0; } }
+    if (okAt(to.x, to.z) && straight(from, to)) return [{ x: to.x, z: to.z }];
+    /* spread out from where you stand until every reachable square knows how far it is */
+    const W = GRID.w, far = new Float64Array(open.length).fill(1e9), back = new Int32Array(open.length).fill(-1), S0 = cellOf(from.x, from.z), heap = [[0, S0]]; far[S0] = 0;
+    const push = (n) => { heap.push(n); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; const t = heap[p]; heap[p] = heap[i]; heap[i] = t; i = p; } };
+    const pop = () => { const r = heap[0], l = heap.pop(); if (heap.length) { heap[0] = l; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[i][0] <= heap[c][0]) break; const t = heap[c]; heap[c] = heap[i]; heap[i] = t; i = c; } } return r; };
+    let best = S0, near = 1e9; const lost = !open[S0];                        // standing somewhere tight (up at the TV, say): any square may be the first step
+    while (heap.length) {
+      const n = pop(), i = n[1]; if (n[0] > far[i]) continue; const x = i % W, y = (i / W) | 0, p = cellAt(i), d = Math.hypot(p.x - to.x, p.z - to.z);
+      if (open[i] && d + n[0] * GRID.s * 0.002 < near) { near = d + n[0] * GRID.s * 0.002; best = i; }
+      for (let k = 0; k < 8; k++) {
+        const dx = [1, -1, 0, 0, 1, 1, -1, -1][k], dy = [0, 0, 1, -1, 1, -1, 1, -1][k], X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= GRID.h) continue;
+        const j = Y * W + X; if (!open[j] && !(lost && !open[i] && wallOnWay(p.x, p.z, cellAt(j).x, cellAt(j).z) > 1)) continue; if (k > 3 && open[i] && (!open[y * W + X] || !open[Y * W + x])) continue;
+        const c = n[0] + (k < 4 ? 1 : 1.414) * (open[j] ? 1 : 4); if (c < far[j]) { far[j] = c; back[j] = i; push([c, j]); }
+      }
+    }
+    const end = okAt(to.x, to.z) && near < 0.12 ? { x: to.x, z: to.z } : cellAt(best), pts = [end]; for (let i = back[best]; i >= 0 && i !== S0; i = back[i]) pts.push(cellAt(i)); pts.push({ x: from.x, z: from.z }); pts.reverse();
+    const out = []; let i = 0; while (i < pts.length - 1) { let j = pts.length - 1; while (j > i + 1 && !straight(pts[i], pts[j])) j--; out.push(pts[j]); i = j; }
+    return out;
+  }
+
+  /* ---------- the other rooms ----------
+     The bedroom and the bathroom load after the living side is up. Full fetches them right away in the background; Lite waits
+     until you come near a doorway or ask for something inside, so a visit that stays on the living side costs less data.
+     Until a room is here its doorway shows a small picture of it. A room is only drawn while you are in it or can see its doorway. */
+  const doorway = {}; let loadingRooms = 0;
+  ["bedroom", "bath"].forEach((k) => {
+    const d = ROOMS[k].door, m = new THREE.Mesh(new THREE.PlaneGeometry(d[1] - d[0], 2.04), new THREE.MeshBasicMaterial({ color: k === "bath" ? 0x8f8c84 : 0x8a8579 }));
+    m.rotation.y = -Math.PI / 2; m.position.set(5.752, 1.02, (d[0] + d[1]) / 2); scene.add(m); m.updateMatrixWorld(true); doorway[k] = m;
+    texLoader.load(MODEL + "door-" + k + ".webp", (t) => { t.encoding = THREE.sRGBEncoding; m.material.map = t; m.material.color.set(0xffffff); m.material.needsUpdate = true; });
+    ROOMS[k].box = new THREE.Box3(new THREE.Vector3(WALL_X[0], 0, d[0]), new THREE.Vector3(WALL_X[1], 2.04, d[1]));
+  });
+  function needRoom(k) {
+    const R = ROOMS[k]; if (R.group) return Promise.resolve(true); if (R.coming) return R.coming;
+    loadingRooms++;
+    return R.coming = loadRoom(k).then((r) => {
+      const maps = Object.keys(r.T).map((n) => r.T[n]);
+      return maps.reduce((p, t) => p.then(() => new Promise((ok) => requestAnimationFrame(() => { renderer.initTexture(t); ok(); }))), Promise.resolve()).then(() => {   // one picture per frame, so walking stays smooth
+        furnish(k, r); if (k === "bedroom") dyn.screen_frame.material = frameMat; else mirror();
+        doorway[k].visible = false; open = null; loadingRooms--; return true;
+      });
+    }).catch((e) => { R.coming = null; R.again = performance.now() + 8000; loadingRooms--; toast("That room didn't load. Tap to try again."); if (window.console) console.warn("Room not loaded:", k, e); return false; });
+  }
+  /* The bathroom mirror: a second, flipped copy of the bathroom stands behind the glass and is only drawn inside it. */
+  function mirror() {
+    const glass = dyn.screen_mirror, g = ROOMS.bath.group; if (!glass) return; const z = S.screen_mirror[0].z, twin = new THREE.Group();
+    const inside = { stencilWrite: true, stencilRef: 2, stencilFunc: THREE.EqualStencilFunc };
+    glass.material = new THREE.MeshBasicMaterial({ colorWrite: false, stencilWrite: true, stencilRef: 2, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, side: THREE.DoubleSide }); glass.renderOrder = 1;
+    const clear = new THREE.Mesh(glass.geometry, new THREE.ShaderMaterial(Object.assign({ side: THREE.DoubleSide, depthFunc: THREE.AlwaysDepth, vertexShader: "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }", fragmentShader: "void main() { gl_FragColor = vec4(0.42, 0.41, 0.39, 1.0); }" }, inside)));
+    clear.matrixAutoUpdate = false; clear.matrix.copy(glass.matrix); clear.renderOrder = 2;
+    g.children.filter((o) => /^(mid|lite)_/.test(o.name)).forEach((o) => {
+      const mat = o.material.clone(); mat.onBeforeCompile = o.material.onBeforeCompile; Object.assign(mat, inside);
+      const c = new THREE.Mesh(o.geometry, mat); c.matrixAutoUpdate = false; c.matrix.copy(o.matrix); c.renderOrder = 3; twin.add(c);
+    });
+    const D = ROOMS.bath.door, out = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.3), new THREE.MeshBasicMaterial(Object.assign({ map: texLoader.load(MODEL + "door-living.webp", (t) => { t.encoding = THREE.sRGBEncoding; t.needsUpdate = true; }) }, inside)));   // what the mirror sees through the open door
+    out.rotation.y = Math.PI / 2; out.position.set(5.62, 1.15, (D[0] + D[1]) / 2); out.renderOrder = 3; twin.add(out);
+    twin.scale.z = -1; twin.position.z = 2 * z;
+    const film = canvasTex(256, 320, (c, w, h) => {                                      // water spots, a wiped arc and hazy edges
+      c.clearRect(0, 0, w, h); let s = 3; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      const e = c.createRadialGradient(w / 2, h / 2, w * 0.35, w / 2, h / 2, w * 0.85); e.addColorStop(0, "rgba(225,228,224,0.03)"); e.addColorStop(1, "rgba(225,228,224,0.20)"); c.fillStyle = e; c.fillRect(0, 0, w, h);
+      c.lineWidth = 16; for (let i = 0; i < 5; i++) { c.strokeStyle = "rgba(235,238,235," + (0.02 + 0.03 * r()).toFixed(3) + ")"; c.beginPath(); c.arc(w * 0.5, h * (0.95 + 0.1 * i), w * (0.45 + 0.09 * i), 3.6, 5.6); c.stroke(); }
+      for (let i = 0; i < 70; i++) { c.fillStyle = "rgba(240,243,240," + (0.08 + 0.2 * r()).toFixed(3) + ")"; c.beginPath(); c.arc(r() * w, h * (0.35 + 0.65 * Math.sqrt(r())), 0.5 + 1.4 * r(), 0, 7); c.fill(); }
+    });
+    const haze = new THREE.Mesh(glass.geometry, new THREE.MeshBasicMaterial(Object.assign({ map: film, transparent: true, side: THREE.DoubleSide, depthTest: false }, inside))); haze.matrixAutoUpdate = false; haze.matrix.copy(glass.matrix); haze.renderOrder = 4;
+    g.add(clear, twin, haze); g.updateMatrixWorld(true); ROOMS.bath.mirror = [glass, clear, twin, haze]; ROOMS.bath.mirrorZ = z;
+    const plain = new THREE.Mesh(glass.geometry, new THREE.MeshBasicMaterial({ color: 0xa9a294, side: THREE.DoubleSide })); plain.matrixAutoUpdate = false; plain.matrix.copy(glass.matrix); plain.visible = false; g.add(plain); plain.updateMatrixWorld(true); ROOMS.bath.plainGlass = plain;      // stands in for the glass in the counter's and floor's mirror pictures
+  }
+  const view_ = new THREE.Frustum(), viewM = new THREE.Matrix4();
+  function showRooms() {                                                      // before each picture: which rooms can be seen from here
+    const here = roomAt(state.x, state.z), between = state.x > WALL_X[0] - 0.02 && state.x < WALL_X[1] + 0.02;
+    view_.setFromProjectionMatrix(viewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const sees = (k) => { const R = ROOMS[k], x = state.x, door = R.box; if (!view_.intersectsBox(door)) return false; return true; };
+    const show = { living: here === "living" || between || sees(here), bedroom: here === "bedroom" || (here === "living" && (between || sees("bedroom"))), bath: here === "bath" || (here === "living" && (between || sees("bath"))) };
+    for (const k in show) { const g = ROOMS[k].group; if (g) g.visible = show[k]; if (k !== "living" && LITE && !g && !ROOMS[k].coming && !(performance.now() < ROOMS[k].again) && show[k] && Math.hypot(state.x - 5.7, state.z - (ROOMS[k].door[0] + ROOMS[k].door[1]) / 2) < 2.4) needRoom(k); }
+    const M = ROOMS.bath.mirror; if (M) { const on = show.bath && state.z < ROOMS.bath.mirrorZ - 0.02; for (const o of M) o.visible = on; }      // the glass faces the shower side: no second bathroom to draw from anywhere else
+    return here;
+  }
 
   /* ---------- labels ---------- */
   const labelsEl = $("labels");
@@ -865,10 +1094,9 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   marker.rotation.x = -Math.PI / 2; marker.position.y = 0.022; scene.add(marker);
 
   /* ---------- camera state ---------- */
-  const state = window.innerWidth < window.innerHeight ? { x: 5.65, z: -0.32, yaw: 1.0, pitch: -0.08 }   // a phone starts in the corner, to fit more of the room in
-    : { x: 5.3, z: -0.5, yaw: 0.9, pitch: -0.06 };
-  let moveTo = null, lookTo = null;
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const state = window.innerWidth < window.innerHeight ? { x: 4.80, z: -5.80, yaw: 2.52, pitch: -0.11 }      // you come in at the front door
+    : { x: 4.6, z: -5.75, yaw: 2.72, pitch: -0.09 };
+  let moveTo = null, lookTo = null, way = null, trip = 0;          // way: the corners still to walk through; moveTo: the next one
   const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
   /* where to stand so something it.fit metres wide fills most of the screen without being cut off */
@@ -882,12 +1110,25 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     if (key === "remote") { setChannel(chIndex + 1, true); return; }
     if (key === "arcade" && arcadeScreen && GAMES.length) { enterArcade(); return; }
     const it = interactives.find((i) => i.key === key); if (!it) return;
-    const at = it.fit ? standBack(it) : it.view;
-    moveTo = { x: at.x, z: at.z, force: true };
-    const dx = it.look.x - at.x, dy = it.look.y - EYE, dz = it.look.z - at.z;
-    lookTo = { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
-    if (reduceMotion) { state.x = moveTo.x; state.z = moveTo.z; state.yaw = lookTo.yaw; state.pitch = lookTo.pitch; moveTo = lookTo = null; }
+    const at = it.fit ? standBack(it) : it.view, room = roomAt(at.x, at.z);
     openCard(key);
+    if (!ROOMS[room].group) {                                    // its room is still on the way: go as soon as it is here
+      const mine = ++trip; toast(ROOMS[room].says); needRoom(room).then((ok) => { if (ok && mine === trip && cardKey === key) goLook(it, at); }); return;
+    }
+    goLook(it, at);
+  }
+  function goLook(it, at) {
+    const dx = it.look.x - at.x, dy = it.look.y - EYE, dz = it.look.z - at.z;
+    walkTo(at, { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) }, true);
+  }
+  /* walk somewhere, round whatever is in the way. exact: finish on that very spot even if it is a tight one. */
+  function walkTo(at, look, exact) {
+    trip++;
+    if (reduceMotion) { state.x = at.x; state.z = at.z; if (look) { state.yaw = look.yaw; state.pitch = look.pitch; } moveTo = lookTo = way = null; return; }
+    way = route(state, at); const end = way[way.length - 1];
+    if (exact && Math.hypot(end.x - at.x, end.z - at.z) > 0.01 && inSight(end, at)) way.push({ x: at.x, z: at.z, force: true });
+    way.look = look; way.turn = way.length > 1 && !inSight(state, at) || way.length > 2;                      // look where you are going when it takes you round a corner
+    moveTo = way.shift(); lookTo = way.turn ? null : look;
   }
 
   selectFn = select;
@@ -900,11 +1141,11 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const hit = ray.intersectObjects(targets, false)[0];
-    if (hit && hit.object.userData.key) return { key: hit.object.userData.key };
     const o = ray.ray.origin, d = ray.ray.direction;
+    if (hit && hit.object.userData.key && inSight(o, hit.point)) return { key: hit.object.userData.key };
     if (d.y > -0.02) return null;                         // not pointing at the floor
-    const t = -o.y / d.y;
-    return { point: new THREE.Vector3(o.x + d.x * t, 0, o.z + d.z * t) };
+    const t = -o.y / d.y, w = Math.min(1, wallOnWay(o.x, o.z, o.x + d.x * t, o.z + d.z * t));      // a tap on a wall walks up to it, not through it
+    return { point: new THREE.Vector3(o.x + d.x * t * w, 0, o.z + d.z * t * w) };
   }
   let drag = null, hoverKey = null;
   canvas.addEventListener("pointerdown", (e) => {
@@ -915,7 +1156,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   canvas.addEventListener("pointermove", (e) => {
     if (drag && e.pointerId === drag.id) {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
-      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { drag.moved = true; lookTo = null; canvas.classList.add("dragging"); }
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { drag.moved = true; lookTo = null; if (way) { way.look = null; way.turn = false; } canvas.classList.add("dragging"); }
       if (drag.moved) { state.yaw += dx * 0.0045; state.pitch = clamp(state.pitch + dy * 0.0045, -1.1, 1.1); }
     } else if (e.pointerType === "mouse") {
       const p = pick(e); canvas.classList.toggle("hot", !!(p && p.key)); hoverKey = (p && p.key) || null;
@@ -929,9 +1170,10 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     const p = pick(e); if (!p) return;
     if (p.key) { select(p.key); return; }
     closeCard();
-    const tx = clamp(p.point.x, BOUNDS.x0, BOUNDS.x1), tz = clamp(p.point.z, BOUNDS.z0, BOUNDS.z1);
-    marker.position.x = tx; marker.position.z = tz; marker.material.opacity = 0.9;
-    if (reduceMotion) { if (!blocked(tx, tz)) { state.x = tx; state.z = tz; } } else { moveTo = { x: tx, z: tz }; }
+    const to = { x: clamp(p.point.x, BOUNDS.x0, BOUNDS.x1), z: clamp(p.point.z, BOUNDS.z0, BOUNDS.z1) }, room = roomAt(to.x, to.z);
+    const go = () => { const w = route(state, to), end = w[w.length - 1]; marker.position.x = end.x; marker.position.z = end.z; marker.material.opacity = 0.9; walkTo(end, null, false); };
+    if (ROOMS[room].group) go();
+    else { const mine = ++trip; toast(ROOMS[room].says); needRoom(room).then((ok) => { if (ok && mine === trip) go(); }); }
   }
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
@@ -948,7 +1190,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   window.addEventListener("keydown", (e) => {
     const t = e.target; if (t && t !== canvas && t !== document.body) return;
     if (arcadeOn) return;
-    if (MOVE[e.code]) { keys[MOVE[e.code]] = true; moveTo = null; lookTo = null; e.preventDefault(); }
+    if (MOVE[e.code]) { keys[MOVE[e.code]] = true; moveTo = lookTo = way = null; trip++; e.preventDefault(); }
   });
   window.addEventListener("keyup", (e) => { if (MOVE[e.code]) keys[MOVE[e.code]] = false; });
   window.addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
@@ -970,6 +1212,80 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
 
   function draw() { renderer.render(scene, camera); }
 
+  /* ---------- keeping the mirrors up to date ----------
+     Never more than one a frame: while you move, the floor picture and the one other mirror take turns. Each is looked up from the
+     place it was drawn from, so being a frame old doesn't show. Standing still, one of them is redrawn every third frame, enough for the cat. A device that can't hold 40 pictures a second first loses the motion blur, then the second
+     mirror, then the floor picture, and keeps the soft reflections from the six room pictures. Lite only ever uses those. */
+  const MIRRORS = { level: LITE ? 0 : 2, t: 0, n: 0, tick: 0, slot: null, eye: new THREE.PerspectiveCamera(), at: "", old: false };
+  const N_ = new THREE.Vector3(), a_ = new THREE.Vector3(), b_ = new THREE.Vector3(), pl_ = new THREE.Plane(), cl_ = new THREE.Vector4(), q_ = new THREE.Vector4(), box_ = (k) => new THREE.Box3(V(P[k].min), V(P[k].max));
+  const FLAT = {                                            // the plane (direction, distance), what lies in it, and where it can be seen from
+    counter: { n: [0, 1, 0], d: 0.915, room: "living", boxes: ["Counter", "Island"].filter((k) => P[k]).map(box_) },
+    vanity: { n: [0, 1, 0], d: 0.865, room: "bath", boxes: ["Vanity"].filter((k) => P[k]).map(box_) },
+    tv: { n: [1, 0, 0], d: S.screen_tv[0].x, room: "living", boxes: [box_("TV")] }
+  };
+  function mirrorTarget(slot) {
+    const f = RF.flat[slot]; renderer.getDrawingBufferSize(sizeNow); const pow2 = (v, most) => Math.min(most, Math.max(128, Math.pow(2, Math.round(Math.log2(v))))), k = slot === "floor" ? 0.5 : 0.4, w = pow2(sizeNow.x * k, 1024), h = pow2(sizeNow.y * k, 1024);
+    if (!f.rt || f.rt.width !== w || f.rt.height !== h) { if (f.rt) f.rt.dispose(); f.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, stencilBuffer: false }); f.rt.texture.encoding = THREE.sRGBEncoding; f.px.value.set(w, h); }
+    return f;
+  }
+  const sizeNow = new THREE.Vector2();
+  /* draws with everything hidden that has no place in a mirror picture, and with the mirrors themselves switched off */
+  function quietly(job) {
+    const hide = [marker], keep = [RF.floorK.value, RF.K.counter.value, RF.K.vanity.value, RF.K.tv.value], me = cat && cat.cat, bm = ROOMS.bath.mirror; if (bm) hide.push(...bm); if (me) hide.push(...me.group.children.slice(1));
+    const plain = ROOMS.bath.plainGlass; if (plain) plain.visible = true;
+    const was_ = hide.map((o) => o.visible); hide.forEach((o) => { o.visible = false; }); const maps = [RF.flat.floor.map.value, RF.flat.top.map.value];
+    RF.floorK.value = RF.K.counter.value = RF.K.vanity.value = RF.K.tv.value = 0; RF.flat.floor.map.value = RF.flat.top.map.value = black; RF.pass.value = 1; if (me && me.look.pass) me.look.pass.value = 1;
+    job(); renderer.setRenderTarget(null);
+    if (plain) plain.visible = false; RF.pass.value = 0; if (me && me.look.pass) me.look.pass.value = 0; RF.flat.floor.map.value = maps[0]; RF.flat.top.map.value = maps[1];
+    [RF.floorK.value, RF.K.counter.value, RF.K.vanity.value, RF.K.tv.value] = keep; hide.forEach((o, i) => { o.visible = was_[i]; });
+  }
+  function mirrorPicture(slot, n, d) {
+    const f = mirrorTarget(slot), e = MIRRORS.eye; N_.fromArray(n); const flip = (p) => p.addScaledVector(N_, 2 * (d - N_.dot(p)));
+    e.position.copy(camera.position); flip(e.position); a_.set(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position); flip(a_); b_.set(0, 1, 0).applyQuaternion(camera.quaternion); b_.addScaledVector(N_, -2 * N_.dot(b_)); e.up.copy(b_); e.lookAt(a_);
+    e.near = camera.near; e.far = camera.far; e.updateMatrixWorld(); e.matrixWorldInverse.copy(e.matrixWorld).invert(); e.projectionMatrix.copy(camera.projectionMatrix); e.projectionMatrix.elements[0] *= 0.94; e.projectionMatrix.elements[5] *= 0.94;      // a little wider than the view, for the frame it may lag
+    f.mat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(e.projectionMatrix).multiply(e.matrixWorldInverse);
+    /* nothing behind the mirror may show: tilt the near plane onto it (Lengyel) */
+    a_.copy(N_).multiplyScalar(d + 0.002); pl_.setFromNormalAndCoplanarPoint(N_, a_).applyMatrix4(e.matrixWorldInverse); cl_.set(pl_.normal.x, pl_.normal.y, pl_.normal.z, pl_.constant);
+    const m = e.projectionMatrix, M = m.elements; q_.set((Math.sign(cl_.x) + M[8]) / M[0], (Math.sign(cl_.y) + M[9]) / M[5], -1, (1 + M[10]) / M[14]); cl_.multiplyScalar(2 / cl_.dot(q_)); M[2] = cl_.x; M[6] = cl_.y; M[10] = cl_.z + 1; M[14] = cl_.w; e.projectionMatrixInverse.copy(m).invert();
+    RF.plane.value.set(n[0], n[1], n[2], -d);
+    quietly(() => {
+      const doors = []; if (slot === "top" && n[0]) for (const k in doorway) if (!(ROOMS[k].group && ROOMS[k].group.visible)) { doors.push([doorway[k], doorway[k].visible]); doorway[k].visible = true; }      // the TV looks back at doorways you may not see
+      renderer.setRenderTarget(f.rt); renderer.render(scene, e); doors.forEach((o) => { o[0].visible = o[1]; });
+    });
+    f.map.value = f.rt.texture;
+  }
+  /* six small pictures from the middle of a room, one a frame so nothing stutters */
+  function roomPictures(here) {
+    for (const k of [here, "living", "bedroom", "bath"]) {
+      const E = envOf(k), R = ROOMS[k]; if (!R.group) continue;
+      if (E.done) { if (E.k.value < 1) E.k.value = Math.min(1, E.k.value + 0.05); continue; }
+      if (!E.cam) { E.rt = new THREE.WebGLCubeRenderTarget(LITE ? 64 : 128, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, format: THREE.RGBAFormat }); E.rt.texture.encoding = THREE.sRGBEncoding; E.cam = new THREE.CubeCamera(0.05, 30, E.rt); E.cam.position.set((R.lo[0] + R.hi[0]) / 2, 1.25, (R.lo[2] + R.hi[2]) / 2); if (k === "living") E.cam.position.set(2.9, 1.35, -3.2); E.at.value.copy(E.cam.position); E.cam.updateMatrixWorld(true); E.side = 0; }
+      const seen = {}; for (const j in ROOMS) if (ROOMS[j].group) { seen[j] = ROOMS[j].group.visible; ROOMS[j].group.visible = j === k; } const ds = {}; for (const j in doorway) { ds[j] = doorway[j].visible; doorway[j].visible = true; } const me = cat && cat.cat, cv_ = me && me.group.visible; if (me) me.group.visible = false;
+      RF.plane.value.set(0, 1, 0, 0); E.rt.texture.generateMipmaps = E.side === 5;
+      quietly(() => { renderer.setRenderTarget(E.rt, E.side); renderer.render(scene, E.cam.children[E.side]); });
+      for (const j in seen) ROOMS[j].group.visible = seen[j]; for (const j in ds) doorway[j].visible = ds[j]; if (me) me.group.visible = cv_;
+      if (++E.side === 6) { E.done = true; E.map.value = E.rt.texture; } return;
+    }
+  }
+  const towards = (u, to, dt) => { u.value += clamp(to - u.value, -4 * dt, 4 * dt); };
+  function mirrors(dt, here) {
+    RF.eye.value.copy(camera.position); roomPictures(here); const M_ = MIRRORS; if (!M_.level) { towards(RF.floorK, 0, dt); for (const k in RF.K) towards(RF.K[k], 0, dt); return; }
+    /* which other flat thing matters most from here */
+    let best = null, most = 0; if (M_.level > 1) for (const k in FLAT) {
+      const F_ = FLAT[k]; if (!F_.boxes.length || !ROOMS[F_.room].group || !ROOMS[F_.room].group.visible) continue; N_.fromArray(F_.n); if (N_.dot(camera.position) < F_.d + 0.05) continue;
+      let w = 0; for (const b of F_.boxes) if (view_.intersectsBox(b)) { b.getCenter(a_); if (!inSight(camera.position, a_)) continue; w = Math.max(w, (k === "tv" ? 0.9 : 1.5) / Math.max(0.4, b.distanceToPoint(camera.position))); }
+      if (k === M_.slot) w *= 1.35; if (w > most) { most = w; best = k; }
+    }
+    if (best !== M_.slot) { if (!M_.slot || RF.K[M_.slot].value <= 0) { M_.slot = best; M_.fresh = false; } }
+    for (const k in RF.K) towards(RF.K[k], k === M_.slot && k === best && M_.fresh ? 1 : 0, dt);
+    const at = [camera.position.x, camera.position.y, camera.position.z, state.yaw, state.pitch, camera.aspect].map((v) => v.toFixed(4)).join(), moved = at !== M_.at; M_.at = at; M_.tick++;
+    const turn = M_.tick % 6, slot = M_.slot;
+    if ((moved && (!slot || turn % 2 === 0)) || turn === 0 || !RF.floorK.value) { mirrorPicture("floor", [0, 1, 0], 0); towards(RF.floorK, 1, Math.max(dt, 0.02)); } else towards(RF.floorK, 1, dt);
+    if (slot && ((moved && turn % 2 === 1) || turn === 3 || !M_.fresh)) { mirrorPicture("top", FLAT[slot].n, FLAT[slot].d); M_.fresh = true; }
+    /* can this device keep up? Only judged while the mirrors are redrawn every frame */
+    if (moved && !loadingRooms && dt < 0.05 + 1e-6) { M_.t += dt; M_.n++; if (M_.t > 2) { if (M_.n / M_.t < 40) { if (BLUR.on) BLUR.on = false; else M_.level--; } M_.t = M_.n = 0; } }
+  }
+
   /* ---------- motion blur ----------
      A light smear in the direction things slide past while you walk or turn. The room is drawn as usual, then the
      finished picture is copied and each pixel is averaged along the path it just took. That path comes from where the
@@ -980,18 +1296,18 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   const was = { x: 0, z: 0, yaw: 0, pitch: 0, ready: false }, vel = { x: 0, z: 0, yaw: 0, pitch: 0 };
   let blurPass = null;
   function makeBlur() {
-    const u = { pic: { value: null }, eye: { value: new THREE.Vector3() }, toWorld: { value: new THREE.Matrix4() }, before: { value: new THREE.Matrix4() }, most: { value: new THREE.Vector2() } };
+    const u = { pic: { value: null }, eye: { value: new THREE.Vector3() }, toWorld: { value: new THREE.Matrix4() }, before: { value: new THREE.Matrix4() }, most: { value: new THREE.Vector2() }, lo: { value: new THREE.Vector3() }, hi: { value: new THREE.Vector3() } };
     const mat = new THREE.ShaderMaterial({
       uniforms: u, depthTest: false, depthWrite: false, toneMapped: false,
       vertexShader: "varying vec2 at; void main() { at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }",
       fragmentShader: `
         precision highp float;
-        uniform sampler2D pic; uniform vec3 eye; uniform mat4 toWorld, before; uniform vec2 most; varying vec2 at;
+        uniform sampler2D pic; uniform vec3 eye; uniform mat4 toWorld, before; uniform vec2 most; uniform vec3 lo, hi; varying vec2 at;
         void main() {
           vec4 far = toWorld * vec4(at * 2.0 - 1.0, 1.0, 1.0);
           vec3 dir = far.xyz / far.w - eye;
           dir += vec3(1e-5) * (step(0.0, dir) * 2.0 - 1.0);
-          vec3 hit = (mix(vec3(0.0, 0.0, -5.2), vec3(6.0, 2.8, 0.0), step(0.0, dir)) - eye) / dir;   // how far to each wall
+          vec3 hit = (mix(lo, hi, step(0.0, dir)) - eye) / dir;   // how far to each wall of the room you are in
           vec4 p = before * vec4(eye + dir * min(hit.x, min(hit.y, hit.z)), 1.0);
           vec2 path = at - (p.xy / p.w * 0.5 + 0.5);
           path /= max(1.0, length(path / most));
@@ -1028,7 +1344,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     e.rotation.set(state.pitch - vel.pitch * BLUR.turn, state.yaw - vel.yaw * BLUR.turn, 0); e.updateMatrixWorld();
     u.before.value.multiplyMatrices(camera.projectionMatrix, e.matrixWorldInverse);
     u.toWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
-    u.eye.value.copy(camera.position);
+    u.eye.value.copy(camera.position); const R = ROOMS[roomAt(state.x, state.z)]; u.lo.value.fromArray(R.lo); u.hi.value.fromArray(R.hi); if (R !== ROOMS.living) u.lo.value.x = Math.min(R.lo[0], state.x - 0.05);
     const long = BLUR.most * Math.max(b.size.x, b.size.y); u.most.value.set(long / b.size.x, long / b.size.y);
     renderer.copyFramebufferToTexture(b.corner, b.pic);
     renderer.render(b.scene, camera);
@@ -1041,7 +1357,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
      Shows while the TV card is open and the camera has arrived. Closing the card
      removes the player, which also stops the sound. */
   const tvBox = $("tvPlayer");
-  const tvCorners = S.screen_tv;
+  const tvCorners = S.screen_tv, tvAt = centre(tvCorners.map((p) => p.clone()));
   let tvSrc = "";
   function updateTVPlayer(w, h) {
     const want = cardKey === "tv" ? (window.SITE_PLAYER ? window.SITE_PLAYER(CHANNELS[chIndex]) : "") : "";
@@ -1061,7 +1377,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       const sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
       x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
     }
-    const off = behind || x1 < 0 || y1 < 0 || x0 > w || y0 > h;
+    const off = behind || x1 < 0 || y1 < 0 || x0 > w || y0 > h || camera.position.x < tvAt.x || !inSight(camera.position, tvAt);
     tvBox.hidden = false; tvBox.style.visibility = off ? "hidden" : "visible";
     if (!off) {
       tvBox.style.transform = "translate(" + x0.toFixed(1) + "px," + y0.toFixed(1) + "px)";
@@ -1101,17 +1417,12 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   }
   /* the page stays on the phone all the time, like the TV. It only takes taps while the phone is
      selected, and hides when something in the room stands between you and the phone. */
-  const phoneRay = new THREE.Raycaster(), phoneAt = new THREE.Vector3(), camAt = new THREE.Vector3();
-  let phoneBlocked = false, phoneCheck = 0;
+  const inWay = Object.keys(P).filter((k) => P[k].max[1] > 1.5 && P[k].min[1] < 1.5 && /^(Arcade|Bookshelf|Fridge|LivingDoor|Hooks|BedroomDoor|BathDoor|RubberPlant)$/.test(k)).map((k) => new THREE.Box3(V(P[k].min), V(P[k].max)));   // everything tall enough to stand between
+  const phoneRay = new THREE.Ray(), phoneHit = new THREE.Vector3();
   function phoneHidden() {
-    if (performance.now() - phoneCheck < 200) return phoneBlocked;
-    phoneCheck = performance.now();
-    phoneAt.copy(phoneCenter); camera.getWorldPosition(camAt);
-    const dist = camAt.distanceTo(phoneAt);
-    phoneRay.set(camAt, phoneAt.clone().sub(camAt).normalize()); phoneRay.far = dist - 0.04;
-    const hits = phoneRay.intersectObjects(scene.children, true);
-    phoneBlocked = hits.some((x) => x.object.visible && x.object.isMesh && x.object !== phoneScreen && !(x.object.material && x.object.material.transparent && x.object.material.opacity === 0));
-    return phoneBlocked;
+    if (!inSight(camera.position, phoneCenter)) return true;
+    phoneRay.origin.copy(camera.position); phoneRay.direction.copy(phoneCenter).sub(camera.position); const far = phoneRay.direction.length(); phoneRay.direction.normalize();
+    return inWay.some((b) => { const p = phoneRay.intersectBox(b, phoneHit); return p && p.distanceTo(camera.position) < far; });
   }
   function updatePhonePlayer(w, h) {
     const want = TT_HANDLE && phoneScreen;
@@ -1191,8 +1502,8 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     const now = performance.now(), tapOn = now < tapUntil.t;
     const x = (held.r - held.l) || (tapOn ? tapUntil.x : 0), y = (held.d - held.u) || (tapOn ? tapUntil.y : 0);
     const k = 1 - Math.pow(0.0005, dt), L = 0.38;
-    arcadeStick.rotation.z += (-x * L - arcadeStick.rotation.z) * k;   // lean left or right
-    arcadeStick.rotation.x += (y * L - arcadeStick.rotation.x) * k;    // lean toward or away from you
+    arcadeStick.rotation.x += (x * L - arcadeStick.rotation.x) * k;    // lean left or right
+    arcadeStick.rotation.z += (y * L - arcadeStick.rotation.z) * k;    // lean toward or away from you
     arcadeBtns.forEach((b, i) => {
       const want = (btnHeld[i % 2] || now < tapUntil.b[i % 2]) ? 1 : 0;
       b.down += (want - b.down) * Math.min(1, dt * 30);
@@ -1208,10 +1519,8 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     const t = 2 * Math.tan((camera.fov * Math.PI) / 360);
     const d = Math.max(0.8 / (0.92 * t), AW / (0.9 * t * (w / h))) + 0.02;
     const vx = clamp(c.x + n.x * d, BOUNDS.x0, BOUNDS.x1), vz = clamp(c.z + n.z * d, BOUNDS.z0, BOUNDS.z1);
-    moveTo = { x: vx, z: vz, force: true };
     const dx = c.x - vx, dy = c.y - 0.06 - EYE, dz = c.z - vz;
-    lookTo = { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
-    if (reduceMotion) { state.x = vx; state.z = vz; state.yaw = lookTo.yaw; state.pitch = lookTo.pitch; moveTo = lookTo = null; }
+    walkTo({ x: vx, z: vz }, { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) }, true);
   }
   function setBar() {
     $("gameName").textContent = playing ? playing.name : "Arcade";
@@ -1356,7 +1665,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (cat) cat.tick(dt);
 
-    const ox = state.x, oz = state.z, forced = !!(moveTo && moveTo.force);
+    const ox = state.x, oz = state.z, forced = !!moveTo;          // a planned walk already keeps clear of everything
     const f = (keys.f ? 1 : 0) - (keys.b ? 1 : 0), s = (keys.r ? 1 : 0) - (keys.l ? 1 : 0);
     if (keys.tl) state.yaw += 1.8 * dt; if (keys.tr) state.yaw -= 1.8 * dt;
     if (f || s) {
@@ -1364,9 +1673,20 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       state.x += (-sy * f + cy * s) * sp; state.z += (-cy * f - sy * s) * sp;
     }
     if (moveTo) {
-      const dx = moveTo.x - state.x, dz = moveTo.z - state.z, dist = Math.hypot(dx, dz), step = 3.2 * dt;
-      if (dist <= step) { state.x = moveTo.x; state.z = moveTo.z; moveTo = null; }
-      else { state.x += (dx / dist) * step; state.z += (dz / dist) * step; }
+      let left = 3.2 * dt;
+      while (moveTo && left > 0) {
+        const dx = moveTo.x - state.x, dz = moveTo.z - state.z, dist = Math.hypot(dx, dz);
+        if (dist <= left) { state.x = moveTo.x; state.z = moveTo.z; left -= dist; moveTo = way && way.length ? way.shift() : null; }
+        else { state.x += (dx / dist) * left; state.z += (dz / dist) * left; left = 0; }
+      }
+      if (way && way.turn) {                                    // round corners: face the way you walk, then turn to what you came for
+        let rest = moveTo ? Math.hypot(moveTo.x - state.x, moveTo.z - state.z) : 0, p = moveTo; for (const q of way) { rest += Math.hypot(q.x - p.x, q.z - p.z); p = q; }
+        if (rest < 1.3 && way.look) { lookTo = way.look; way.turn = false; }
+        else if (moveTo) {
+          const near_ = Math.hypot(moveTo.x - state.x, moveTo.z - state.z), nx = way.length && near_ < 0.7 ? way[0] : moveTo, m = clamp(near_ / 0.7, 0, 1), ax = nx.x * (1 - m) + moveTo.x * m - state.x, az = nx.z * (1 - m) + moveTo.z * m - state.z;
+          if (Math.hypot(ax, az) > 0.15) { const k = 1 - Math.pow(0.02, dt); state.yaw += clamp(angDiff(state.yaw, Math.atan2(-ax, -az)) * k, -3.2 * dt, 3.2 * dt); state.pitch += (-0.06 - state.pitch) * k; }
+        } else way.turn = false;
+      }
     }
     if (lookTo) {
       const k = 1 - Math.pow(0.002, dt), dy = angDiff(state.yaw, lookTo.yaw), dp = lookTo.pitch - state.pitch;
@@ -1378,10 +1698,9 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       if (!blocked(state.x, oz)) state.z = oz;
       else if (!blocked(ox, state.z)) state.x = ox;
       else { state.x = ox; state.z = oz; }
-      if (moveTo && Math.hypot(state.x - ox, state.z - oz) < 1e-4) moveTo = null;
     }
     /* a phone that can't keep up in Full gets fewer pixels to draw, without reloading */
-    if (!LITE && perf.n >= 0) { perf.n++; perf.t += dt;
+    if (!LITE && perf.n >= 0 && !loadingRooms) { perf.n++; perf.t += dt;
       if (perf.t > 4) { if (perf.n / perf.t < 27 && pixelRatio > 1) { pixelRatio = 1; renderer.setPixelRatio(1); resize(); BLUR.on = false; } perf.n = -1; } }
     if (marker.material.opacity > 0) marker.material.opacity = Math.max(0, marker.material.opacity - dt * (moveTo ? 0.4 : 2.5));
 
@@ -1389,9 +1708,10 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     camera.position.set(state.x, EYE + bob, state.z);
     camera.rotation.set(state.pitch, state.yaw, 0);
     camera.updateMatrixWorld();
+    const inRoom = showRooms();
 
     tickTV(dt); tickArcade(dt);
-    draw(); motionBlur(dt);
+    mirrors(dt, inRoom); draw(); motionBlur(dt);
 
     const w = canvas.clientWidth, h = canvas.clientHeight;
     updateTVPlayer(w, h);
@@ -1400,10 +1720,10 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     /* the object nearest the middle of the view is the one being looked at */
     let gazeAt = null, gazeBest = 0.12;
     for (const it of interactives) { v.copy(it.anchor).project(camera);
-      const d2 = v.x * v.x + v.y * v.y; if (v.z < 1 && d2 < gazeBest) { gazeBest = d2; gazeAt = it; } }
+      const d2 = v.x * v.x + v.y * v.y; it.seen = inSight(camera.position, it.anchor); if (it.seen && v.z < 1 && d2 < gazeBest) { gazeBest = d2; gazeAt = it; } }
     for (const it of interactives) {
       v.copy(it.anchor).project(camera);
-      const visible = v.z < 1 && v.x > -1.15 && v.x < 1.15 && v.y > -1.15 && v.y < 1.15;
+      const visible = it.seen && v.z < 1 && v.x > -1.15 && v.x < 1.15 && v.y > -1.15 && v.y < 1.15;
       if (it.el.hidden === visible) it.el.hidden = !visible;
       /* a label shows while the mouse is on its object, or after you have looked straight at it for 5 seconds */
       it.stare = visible && it === gazeAt ? (it.stare || 0) + dt : 0;
@@ -1418,6 +1738,8 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     if (saved && typeof saved.x === "number") { state.x = saved.x; state.z = saved.z; state.yaw = saved.yaw; state.pitch = saved.pitch; }
     setChannel(saved && typeof saved.ch === "number" ? saved.ch : 0, false);
     requestAnimationFrame(frame);
+    if (roomAt(state.x, state.z) !== "living") needRoom(roomAt(state.x, state.z));
+    if (!LITE) setTimeout(() => needRoom("bedroom").then(() => needRoom("bath")), 600);
   }
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => ({ x: state.x, z: state.z, yaw: state.yaw, pitch: state.pitch, ch: chIndex }));

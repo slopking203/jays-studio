@@ -14,7 +14,7 @@
     nose: "#D98A7C",
     eyes: "#A9A03C"
   };
-  const MAP = { x0: -.5, z0: -7.2, s: .025, w: 272, h: 300 };   // the area cat-room.png covers, metres and squares
+  const MAP = { x0: -.5, z0: -7.2, s: .025, w: 430, h: 300 };   // the area cat-room.png covers, metres and squares
 
   /* ---------- the skeleton ----------
      Joints in the standing pose, in metres: x to the cat's left, y up, z forward. The same numbers were used to make
@@ -139,11 +139,17 @@
       n = mat3(at) * (normalize(vec3(dot(a.xyz, nn), dot(b.xyz, nn), dot(c.xyz, nn))) + 2.0 * (setAn * settle.x + setBn * settle.y));
     }`;
   const TONE = `
-    vec3 tone(vec3 c) {                                        // the room's own tone curve (Khronos PBR Neutral), then to screen
+    vec3 tone(vec3 c) {                                        // the room's own tone curve (Khronos PBR Neutral), then its color grade (model-src/grade.py, a little calmer for fur), then to screen
       float x = min(c.r, min(c.g, c.b)), off = x < 0.08 ? x - 6.25 * x * x : 0.04; c -= off;
       float pk = max(c.r, max(c.g, c.b));
       if (pk > 0.76) { float np = 1.0 - 0.0576 / (pk - 0.52); c *= np / pk; c = mix(vec3(np), c, 1.0 / (0.15 * (pk - np) + 1.0)); }
-      c = clamp(c, 0.0, 1.0); return mix(1.055 * pow(c, vec3(0.41667)) - 0.055, c * 12.92, vec3(lessThan(c, vec3(0.0031308))));
+      c = clamp(c, 0.0, 1.0) * 0.90 * vec3(0.965, 1.0, 1.06);
+      float y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi;
+      c = max(vec3(0.0), y + (c - y) * 0.80); hi = max(c.r, max(c.g, c.b)); c *= 1.06 / (1.0 + 0.16 * hi * hi);
+      c = clamp(mix(1.055 * pow(c, vec3(0.41667)) - 0.055, c * 12.92, vec3(lessThan(c, vec3(0.0031308)))), 0.0, 1.0);
+      float b = dot(c, vec3(0.2126, 0.7152, 0.0722)), b2 = b + 0.30 * (b * b * (3.0 - 2.0 * b) - b); vec3 one = c + 0.30 * (c * c * (3.0 - 2.0 * c) - c);
+      c = 0.4 * one + 0.6 * c * b2 / max(b, 1e-4) - 0.012 * (1.0 - c) * (1.0 - c); float l = dot(c, vec3(0.33333)), d = 1.0 - l;
+      return clamp(c + d * d * d * vec3(-0.010, 0.002, 0.010) + l * l * l * vec3(0.012, 0.004, -0.014), 0.0, 1.0);
     }`;
   const SUNLIT = `
     uniform sampler2D heights; uniform vec3 sun;               // heights: r = where the sun ray through this floor point is first stopped, g = highest surface
@@ -156,7 +162,7 @@
   function makeMaterials(coat, heights, lite) {
     const u = {
       B: { value: new Float32Array(NB * 12) }, at: { value: new THREE.Matrix4() }, settle: { value: new THREE.Vector2() }, breath: { value: 0 }, coat: { value: coat }, heights: { value: heights }, sun: { value: new THREE.Vector3(...SUN).normalize() },
-      sunColor: { value: new THREE.Vector3() }, cube: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3(.3, .3, .3)) }, floorY: { value: 0 }, lid: { value: 1 }, pupil: { value: .42 }, look: { value: new THREE.Vector2() },
+      sunColor: { value: new THREE.Vector3() }, cube: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3(.3, .3, .3)) }, floorY: { value: 0 }, pass: { value: 0 }, lid: { value: 1 }, pupil: { value: .42 }, look: { value: new THREE.Vector2() },
       base: { value: lin(LOOK.base) }, dark: { value: lin(LOOK.stripes) }, cream: { value: lin(LOOK.cream) }, pink: { value: lin(LOOK.nose) }, iris: { value: lin(LOOK.eyes) }
     };
     const fur = new THREE.ShaderMaterial({
@@ -166,7 +172,7 @@
         void main() { skin(vP, vN); vUv = uv; vInfo = info; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
       fragmentShader: `precision highp float;
         varying vec2 vUv; varying vec3 vP; varying vec3 vN; varying vec4 vInfo;
-        uniform sampler2D coat; uniform vec3 sunColor, base, dark, cream, pink, iris, cube[6]; uniform float floorY, lid, pupil; uniform vec2 look;` + SUNLIT + TONE + `
+        uniform sampler2D coat; uniform vec3 sunColor, base, dark, cream, pink, iris, cube[6]; uniform float floorY, lid, pupil, pass; uniform vec2 look;` + SUNLIT + TONE + `
         void main() {
           vec3 n = normalize(vN), v = normalize(cameraPosition - vP), c; float wet = 0.0, shade = vInfo.x;
           if (vInfo.w < 0.17) {                                // fur
@@ -195,7 +201,7 @@
           vec3 light = around * shade + sunColor * direct;
           vec3 o = c * light + (wet > 0.5 ? vec3(0.0) : light * (0.05 + 0.10 * c) * edge);     // light caught in the outer hairs
           if (wet > 0.5) { vec3 r = reflect(-v, n); o += cube[4] * 0.6 * smoothstep(0.90, 0.97, dot(r, normalize(vec3(0.1, 0.55, 0.8)))) + 0.05 * cube[2] * (r.y * 0.5 + 0.5); }
-          gl_FragColor = vec4(tone(o), 1.0);
+          gl_FragColor = vec4(tone(o), pass > 0.5 ? clamp(vP.y * 0.5, 0.0, 1.0) : 1.0);      // for the floor's mirror picture: how high above the floor
         }`
     });
     return { u, fur };
@@ -367,7 +373,7 @@
 
   /* ---------- finding a way across the floor ----------
      The floor is a grid of 4 cm squares; the ones with furniture on them (at cat height) come from the room model. */
-  const NAV = { w: 150, h: 130, s: .04, z0: -5.2 };
+  const NAV = { w: 244, h: 160, s: .04, z0: -6.4 };
   function makeNav(bits) {
     const W = NAV.w, H = NAV.h, far = new Float32Array(W * H).fill(9); const idx = (x, z) => clamp(Math.floor(x / NAV.s), 0, W - 1) + clamp(Math.floor((z - NAV.z0) / NAV.s), 0, H - 1) * W;
     for (let i = 0; i < W * H; i++) { const x = i % W, y = (i / W) | 0; if (bits[i >> 3] >> (i & 7) & 1) far[i] = 0; else far[i] = Math.min(x + 1, y + 1, W - x, H - y) * NAV.s; }
@@ -402,25 +408,30 @@
 
   /* ---------- where the cat likes to be ----------
      at: middle of the spot (x, z), y: height of the surface, face: which ways it may look (0 = toward the front windows,
-     PI = the green wall, PI/2 = the bed side, -PI/2 = the TV side). up: jump from this floor place to that place on top.
+     PI = the kitchen, PI/2 = the bedroom side, -PI/2 = the TV). up: jump from this floor place to that place on top.
      down: the same for leaving. does: what it does there. Add, move or delete lines freely. */
   const SPOTS = [
-    { name: "sofa seat", at: [3.21, -1.52], y: .448, face: [0, PI], up: [[2.60, -1.50], [3.20, -1.52]], down: [[3.18, -1.52], [2.58, -1.50]], does: ["curl", "side", "loaf"] },
-    { name: "sofa arm", at: [3.22, -.725], y: .608, face: [-PI / 2], up: [[3.78, -.30], [3.30, -.725]], down: [[3.14, -.725], [2.52, -.68]], does: ["loaf", "lie"] },
-    { name: "green pouf", at: [1.95, -.745], y: .345, face: [0, -PI / 2, PI / 2], up: [[2.55, -.44], [1.97, -.74]], down: [[1.95, -.74], [1.36, -.48]], does: ["curl", "sit"] },
-    { name: "bench", at: [5.08, -2.735], y: .455, face: [-PI / 2, PI / 2], up: [[4.66, -2.10], [5.00, -2.735]], down: [[4.98, -2.735], [4.66, -2.10]], does: ["lie", "loaf", "sit"] },
-    { name: "foot of the bed", at: [4.92, -3.46], y: .652, face: [0, -PI / 2, PI / 2], up: [[3.68, -3.72], [4.36, -3.55]], down: [[4.36, -3.60], [3.70, -3.76]], does: ["curl", "side", "doze"] },
-    { name: "desk chair", at: [1.99, -3.97], y: .498, face: [-PI / 2, PI / 2, PI], up: [[2.64, -4.02], [2.02, -3.97]], down: [[2.02, -3.97], [2.64, -4.02]], does: ["curl", "loaf"] },
-    { name: "rug by the sofa", at: [2.53, -1.86], y: .016, face: [0, -PI / 2, PI], does: ["side", "loaf", "sit"] },
-    { name: "floor under the windows", at: [4.72, -.62], y: 0, face: [0, 0, -PI / 2], does: ["sit", "side"] },
-    { name: "beside the bookshelf", at: [.86, -3.42], y: 0, face: [PI / 2, .5], does: ["sit", "loaf"] }
+    { name: "sofa seat", at: [3.16, -1.72], y: .468, face: [0, PI], up: [[2.60, -1.74], [3.14, -1.72]], down: [[3.12, -1.72], [2.58, -1.76]], does: ["curl", "side", "loaf"] },
+    { name: "sofa arm", at: [3.24, -1.00], y: .612, face: [-PI / 2], up: [[3.62, -.48], [3.32, -1.00]], down: [[3.16, -1.00], [2.66, -.60]], does: ["loaf", "lie"] },
+    { name: "green pouf", at: [2.16, -.98], y: .347, face: [0, -PI / 2, PI], up: [[2.64, -.66], [2.18, -.97]], down: [[2.14, -.97], [1.60, -.86]], does: ["curl", "sit"] },
+    { name: "bench under the window", at: [1.42, -.29], y: .458, face: [PI, PI / 2, -PI / 2], up: [[1.46, -.98], [1.42, -.32]], down: [[1.42, -.32], [1.22, -1.00]], does: ["lie", "loaf", "sit"] },
+    { name: "foot of the bed", at: [8.03, -1.95], y: .692, face: [0, -PI / 2, PI], up: [[7.18, -2.14], [7.86, -2.06]], down: [[7.86, -1.98], [7.18, -2.20]], does: ["curl", "side", "doze"] },
+    { name: "desk chair", at: [6.71, -1.10], y: .508, face: [-PI / 2, 0, PI], up: [[6.76, -1.80], [6.71, -1.14]], down: [[6.71, -1.14], [6.78, -1.82]], does: ["curl", "loaf"] },
+    { name: "rug by the sofa", at: [2.55, -2.20], y: .016, face: [0, PI], does: ["side", "loaf", "sit"] },
+    { name: "sunny floor by the TV", at: [1.02, -2.06], y: 0, face: [0, PI], does: ["side", "sit"] },
+    { name: "sunny floor in the bedroom", at: [7.12, -2.52], y: 0, face: [0, -PI / 2], does: ["side", "loaf"] },
+    { name: "beside the bookshelf", at: [.74, -3.62], y: 0, face: [PI / 2, .5], does: ["sit", "loaf"] },
+    { name: "by the fridge", at: [.66, -5.24], y: 0, face: [PI, PI / 2], does: ["sit"] },
+    { name: "bath mat", at: [7.38, -5.32], y: .028, face: [-PI / 2, PI / 2], does: ["loaf", "side"] }
   ];
-  const START = { at: [.95, -2.62], yaw: 1.1, first: 1 };    // it is sitting here when the room opens, in view of where you come in, and then makes for the sofa arm
+  const START = { at: [2.75, -3.46], yaw: 2.45, first: 1 };   // it is sitting here when the room opens, in view of the front door, and then makes for the sofa arm
+  const RUGS = [[1.15, 3.588, -3.525, -.475, .016], [4.50, 5.31, -6.20, -5.70, .013], [6.976, 7.802, -5.584, -5.056, .028]];   // the rug, the door mat, the bath mat, and how thick they are
+  const rugAt = (x, z) => { for (const r of RUGS) if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) return r[4]; return 0; };
 
   function makeLife(cat, nav, o) {
     const rand = cat.rand, pick = (a) => a[Math.floor(rand(0, a.length - .001))], who = () => o.visitor && o.visitor();
-    const RUG = [.86, 3.71, -2.99, -.43]; let level = 0;
-    cat.floor = (x, z) => level > .05 ? level : (x > RUG[0] && x < RUG[1] && z > RUG[2] && z < RUG[3] ? .016 : 0);
+    let level = 0;
+    cat.floor = (x, z) => level > .05 ? level : rugAt(x, z);
     const grounded = function* (g) { let r = g.next(); while (!r.done) { const dt = yield; const h = cat.floor(cat.x, cat.z); cat.y += clamp(h - cat.y, -.08 * dt * 3, .08 * dt * 3); r = g.next(dt); } };
     const nearMe = (d) => { const w = who(); return w && Math.hypot(w.x - cat.x, w.z - cat.z) < d; };
     cat.place_ = "";
@@ -465,13 +476,13 @@
     }
     function* rise() { yield* cat.to(STAND, .95); if (rnd_() < .55) { yield* cat.to(STRETCH, 1.0, { order: [3, 0, 2, 1] }); yield* cat.wait(rand(.5, 1.1)); yield* cat.to(STAND, .9); } }
     function* hopUp(s) { const [g, t] = s.up; yield* go(g[0], g[1], Math.atan2(t[0] - g[0], t[1] - g[1])); cat.y = cat.floor(cat.x, cat.z); const f = pick(s.face); yield* cat.jump({ x: t[0], y: s.y, z: t[1], yaw: Math.abs(turn(cat.yaw, f)) < 1.9 ? f : cat.yaw }); level = s.y; yield* cat.wait(rand(.1, .5)); yield* along(s.at[0], s.at[1], f); }
-    function* hopDown(s) { const [t, g] = s.down, y = Math.atan2(g[0] - t[0], g[1] - t[1]); yield* along(t[0], t[1], y); const h = nav && g[0] > RUG[0] && g[0] < RUG[1] && g[1] > RUG[2] && g[1] < RUG[3] ? .016 : 0; yield* cat.jump({ x: g[0], y: h, z: g[1], yaw: y }); level = 0; }
+    function* hopDown(s) { const [t, g] = s.down, y = Math.atan2(g[0] - t[0], g[1] - t[1]); yield* along(t[0], t[1], y); const h = nav ? rugAt(g[0], g[1]) : 0; yield* cat.jump({ x: g[0], y: h, z: g[1], yaw: y }); level = 0; }
     function* life() {
       cat.x = START.at[0]; cat.z = START.at[1]; cat.yaw = START.yaw; cat.p.set(SIT); cat.settle[0] = 1; const seen = SPOTS.map(() => -9); let n = 0, now = -1;
       o.meet(); yield* cat.wait(2.2); yield* lookAbout(rand(1, 3)); yield* cat.to(STAND, .8);
       for (;;) {
         const w = who(); let best = -1, score = -1e9;          // somewhere it hasn't been for a while, not too far, and not where you stand
-        SPOTS.forEach((s, i) => { if (i === now) return; const g = s.up ? s.up[0] : s.at, d = Math.hypot(g[0] - cat.x, g[1] - cat.z); let q = Math.min(6, n - seen[i]) - d * .35 + rand(0, 3); if (w && Math.hypot(g[0] - w.x, g[1] - w.z) < .6) q -= 20; if (q > score) { score = q; best = i; } });
+        SPOTS.forEach((s, i) => { if (i === now) return; const g = s.up ? s.up[0] : s.at, d = Math.hypot(g[0] - cat.x, g[1] - cat.z); let q = Math.min(6, n - seen[i]) - d * .22 + rand(0, 3); if (w && (s.at[0] < 5.7) === (w.x < 5.7)) q += 1.2; if (w && Math.hypot(g[0] - w.x, g[1] - w.z) < .6) q -= 20; if (q > score) { score = q; best = i; } });
         if (!n && score > -9) best = START.first;
         const s = SPOTS[best]; now = best; seen[best] = n++; cat.place_ = "to " + s.name;
         if (n > 1 && rnd_() < .3) { const m = pick(SPOTS.filter((q, i) => i !== best && !q.up)).at; if (Math.hypot(m[0] - cat.x, m[1] - cat.z) > .8) { yield* go(m[0], m[1]); yield* cat.to(STAND, .3); if (rnd_() < .5) { yield* cat.to(SIT, 1.1); yield* (rnd_() < .5 ? groom(rand(3, 5)) : lookAbout(rand(2, 5))); yield* cat.to(STAND, .9); } else yield* lookAbout(rand(1, 2.5)); } }
@@ -489,7 +500,7 @@
   }
 
   /* ---------- putting it in the room ---------- */
-  const PROBE = { nx: 20, nz: 18, ny: 3, x0: .15, x1: 5.85, z0: -5.05, z1: -.15, y0: .10, y1: .80, max: 1.8 };
+  const PROBE = { nx: 33, nz: 22, ny: 3, x0: .15, x1: 9.6, z0: -6.25, z1: -.15, y0: .10, y1: .80, max: 1.8 };
   function makeLight(b) {                                      // the light at any place, from the grid worked out in the room model
     const v = new Float32Array(b.length); for (let i = 0; i < b.length; i++) v[i] = b[i] * b[i] / 65025 * PROBE.max; const o = new Float32Array(18);
     return (x, y, z) => {
@@ -510,7 +521,7 @@
   }
 
   function build(o, model, coat, heights, room) {
-    const { scene, camera } = o, lite = !!o.lite, still = !!o.still, { u, fur } = makeMaterials(coat, heights, lite), { g, sets } = model, light = makeLight(room.subarray(0, 19440)), nav = makeNav(room.subarray(19440));
+    const { scene, camera } = o, lite = !!o.lite, still = !!o.still, { u, fur } = makeMaterials(coat, heights, lite), { g, sets } = model, cells = PROBE.nx * PROBE.nz * PROBE.ny * 18, light = makeLight(room.subarray(0, cells)), nav = makeNav(room.subarray(cells));
     const group = new THREE.Group(); group.name = "cat"; const off = () => {}, add_ = (geo, mat, order) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.raycast = off; m.renderOrder = order; group.add(m); return m; };
     add_(g, fur, 0);
     /* contact shadow: how much of the open air above each floor point the cat's body covers */
@@ -533,7 +544,7 @@
     const cat = makeCat(o.random || Math.random), pose_ = new Float32Array(NK), joints = []; let watchFor = 0;
     const look = { w: 0, p: 0, e: 0 }, timers = { blink: 2, ear: 3, flick: 2 }, idle = { blink: 9, earL: 0, earR: 0, flick: 0 };
     const life = makeLife(cat, nav, { visitor: o.visitor, spot: o.spot, meet: () => { cat.glance = null; watchFor = cat.rand(1.6, 4); } }), mind = o.script ? o.script(cat, life) : still ? life.asleep() : life.life(); mind.next();
-    const cube = new Float32Array(18); let first = true, clock = 0; const ball = new THREE.Sphere(new THREE.Vector3(), .62), frus = new THREE.Frustum(), pm = new THREE.Matrix4(), sunRgb = new THREE.Vector3(.939, .925, .892), cv = new THREE.Vector3();
+    const cube = new Float32Array(18); let first = true, clock = 0; const ball = new THREE.Sphere(new THREE.Vector3(), .62), frus = new THREE.Frustum(), pm = new THREE.Matrix4(), sunRgb = new THREE.Vector3(1.592, 1.480, 1.273), cv = new THREE.Vector3();
 
     function tick(dt) {
       if (!still) clock += dt; mind.next(still ? 0 : dt);

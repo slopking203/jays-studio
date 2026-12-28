@@ -6,4 +6,4 @@ python3 mesh.py                                   # the body as a surface (shape
 python3 lowpoly.py full; python3 lowpoly.py lite  # two weights of it, with bones (rig.py)
 python3 coat.py full 1024 72; python3 coat.py lite 512 72
 node poses.js && python3 pack.py && node pack.js ../../model
-if [ "$1" = room ]; then python3 room_maps.py maps; python3 room_maps.py light; python3 make_room.py; fi   # after moving furniture or light
+if [ "$1" = room ]; then python3 room_maps.py maps; python3 room_maps.py light; cp ../web/model/cat-room.* ../../model/; fi   # after moving furniture or light
