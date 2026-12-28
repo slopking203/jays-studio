@@ -2,15 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jay's Studio</title>
 <meta name="description" content="Walk around Jay's 3D studio: videos, retro hybrid games, projects and a free AI ebook.">
+<meta name="theme-color" content="#1b1c1a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
 <style>
-  /* Layout idea: the room is the page. A full-bleed 3D studio in daylight, with a quiet
-     HUD on top: wordmark top-left, link list top-right, a bottom sheet for the object you tapped.
+  /* Layout idea: the room is the page. A full-bleed 3D studio in daylight, and a quiet layer of dark glass on top of it:
+     one row along the top (wordmark, quality, link list), one line of help at the bottom that goes away once you have
+     moved, and a sheet that rises from the bottom for the object you tapped. Nothing moves unless you did something,
+     apart from the room easing into view when it opens.
      The room is a baked model (model/): its lighting is painted into its textures, so it draws
      fast on phones. Full and Lite are the same room at two weights. */
   :root {
@@ -21,8 +24,13 @@
     --gold: #FFC857;
     --paper: #f3efe4;
     --muted: #b9b7ab;
+    --glass: rgba(27,28,26,0.74);            /* every floating piece of the HUD is this dark glass */
+    --edge: rgba(243,239,228,0.16);
     --font-display: "Unbounded", "Arial Black", system-ui, sans-serif;
     --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --pad: 16px;                              /* gap between the HUD and the edge of the screen */
+    --t: env(safe-area-inset-top, 0px); --r: env(safe-area-inset-right, 0px); --b: env(safe-area-inset-bottom, 0px); --l: env(safe-area-inset-left, 0px);   /* notches and home bars */
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
@@ -34,42 +42,58 @@
     line-height: 1.45;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
   #stage { position: fixed; inset: 0; }
   #scene { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
   #scene.dragging { cursor: grabbing; }
   #scene.hot { cursor: pointer; }
+  /* the corners fall off a little, as they do through a lens; it also keeps the HUD readable over bright walls */
+  #stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 120% at 50% 46%, rgba(14,15,13,0) 52%, rgba(14,15,13,0.20) 100%); }
 
   /* HUD */
   .hud { position: fixed; z-index: 3; pointer-events: none; }
   .hud > * { pointer-events: auto; }
-  .top { top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px; }
-  .wordmark { font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: 0.04em; text-transform: uppercase; margin: 0; pointer-events: none; }
+  .top { top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px 10px; padding: calc(var(--pad) + var(--t)) calc(var(--pad) + var(--r)) 0 calc(var(--pad) + var(--l)); }
+  .brand { background: var(--glass); border-radius: 14px; padding: 10px 14px 11px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); pointer-events: none; }
+  .wordmark { font-family: var(--font-display); font-weight: 700; font-size: 15px; line-height: 1.1; letter-spacing: 0.04em; text-transform: uppercase; margin: 0; white-space: nowrap; }
   .wordmark span { color: var(--gold); }
-  .tagline { margin: 4px 0 0; font-size: 13px; color: var(--muted); pointer-events: none; }
+  .tagline { margin: 5px 0 0; font-size: 13px; line-height: 1.3; color: var(--muted); }
+  .tagline[hidden] { display: none; }
   .btn {
+    display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px;
     font: 600 14px/1 var(--font-body); color: var(--paper);
-    background: rgba(27,28,26,0.72); border: 1px solid rgba(243,239,228,0.28);
-    padding: 11px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; flex: none;
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    background: var(--glass); border: 1px solid var(--edge);
+    border-radius: 999px; cursor: pointer; white-space: nowrap; flex: none;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    transition: border-color .15s ease, transform .12s ease;
   }
   .btn:hover { border-color: var(--gold); }
+  .btn:active { transform: scale(0.96); }
+  .btn[hidden] { display: none; }
+  .btn svg { flex: none; display: block; }
+  .btn svg .off { opacity: 0.3; }
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .topr { display: flex; gap: 8px; align-items: center; margin-left: auto; }
 
-  .topr { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-  .top > div:first-child { background: rgba(27,28,26,0.72); border-radius: 12px; padding: 9px 12px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); pointer-events: none; }
-  .hint p { display: inline-block; background: rgba(27,28,26,0.72); border-radius: 999px; padding: 7px 14px; color: var(--paper); }
-  .loading { position: fixed; inset: 0; z-index: 6; display: grid; place-content: center; gap: 14px; text-align: center; background: var(--ink); color: var(--muted); transition: opacity .4s ease; }
+  /* one line of help along the bottom: it says the next thing you haven't tried yet, then leaves */
+  .hint { left: 0; right: 0; bottom: calc(var(--pad) + var(--b)); text-align: center; padding: 0 var(--pad); }
+  .hint[hidden] { display: none; }
+  .hint p {
+    display: inline-block; margin: 0; pointer-events: none; max-width: 100%;
+    background: var(--glass); border-radius: 20px; padding: 10px 18px; font-size: 14px; line-height: 1.25; color: var(--paper); text-wrap: balance;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    transition: opacity .3s ease, transform .3s var(--ease);
+  }
+  .hint.away p { opacity: 0; transform: translateY(8px); }
+
+  .loading { position: fixed; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 18px; text-align: center; background: var(--ink); color: var(--muted); transition: opacity .7s ease; }
   .loading[hidden] { display: none; }
   .loading.out { opacity: 0; pointer-events: none; }
+  .loading .wordmark { font-size: 22px; color: var(--paper); }
   .loading p { margin: 0; font-size: 14px; }
-  .loading .bar { width: min(240px, 60vw); height: 4px; border-radius: 4px; background: rgba(243,239,228,0.16); overflow: hidden; margin: 0 auto; }
-  .loading .bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .2s ease; }
-  .hint {
-    left: 0; right: 0; bottom: 14px; text-align: center; padding: 0 16px;
-    font-size: 13px; color: var(--muted); text-shadow: 0 1px 6px rgba(0,0,0,0.8);
-  }
-  .hint p { margin: 0; pointer-events: none; }
+  .loading .bar { width: min(200px, 56vw); height: 3px; border-radius: 3px; background: rgba(243,239,228,0.14); overflow: hidden; }
+  .loading .bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--gold); transition: width .25s ease; }
 
   /* Floating labels pinned to objects in the room */
   #labels { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
@@ -77,39 +101,46 @@
     position: absolute; left: 0; top: 0; pointer-events: auto; white-space: nowrap;
     display: inline-flex; align-items: center; gap: 8px;
     font: 600 13px/1 var(--font-body); color: var(--ink);
-    background: var(--gold); border: 0; border-radius: 999px; padding: 8px 12px 8px 10px;
-    cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,0.45);
-    will-change: transform; opacity: 0; pointer-events: none; transition: opacity .25s ease;
+    background: var(--gold); border: 0; border-radius: 999px; padding: 9px 13px 9px 11px; margin-top: -9px;
+    cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    will-change: transform; opacity: 0; pointer-events: none; transition: opacity .2s ease;
   }
   .tag.show, .tag:focus-visible { opacity: 1; pointer-events: auto; }
-  .tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: pulse 1.8s ease-in-out infinite; }
+  .tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .tag::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 10px; height: 10px; margin-left: -5px; background: var(--gold); border-radius: 2px; transform: rotate(45deg); }   /* points at the thing it names */
   .tag[hidden] { display: none; }
-  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(80,139,63,0.7); } 50% { box-shadow: 0 0 0 6px rgba(80,139,63,0); } }
 
   /* Bottom sheet for the selected object */
   .card {
-    position: fixed; z-index: 4; left: 16px; right: 16px; bottom: 16px; margin: 0 auto; max-width: 420px;
-    background: rgba(27,28,26,0.9); border: 1px solid rgba(243,239,228,0.18); border-left: 4px solid var(--gold);
-    border-radius: 14px; padding: 18px 18px 16px;
-    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-    box-shadow: 0 18px 50px rgba(0,0,0,0.55);
+    position: fixed; z-index: 4; left: calc(12px + var(--l)); right: calc(12px + var(--r)); bottom: calc(12px + var(--b)); margin: 0 auto; max-width: 420px;
+    background: rgba(27,28,26,0.9); border: 1px solid var(--edge);
+    border-radius: 20px; padding: 18px 18px 16px; max-height: calc(100% - 24px - var(--t) - var(--b)); overflow-y: auto;
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    box-shadow: 0 18px 50px rgba(0,0,0,0.5);
+    animation: rise .28s var(--ease) both;
   }
+  .card.out { animation: sink .16s ease-in both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+  @keyframes sink { to { opacity: 0; transform: translateY(12px); } }
   .card[hidden], .panel[hidden] { display: none; }
-  .card .where { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); }
-  .card h2 { margin: 0 0 6px; font-family: var(--font-display); font-weight: 700; font-size: 22px; line-height: 1.15; text-wrap: balance; padding-right: 36px; }
-  .card p.blurb { margin: 0 0 14px; color: var(--muted); max-width: 46ch; }
-  .card .gamelist { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .card .where { margin: 0 0 5px; font-size: 13px; line-height: 1.3; color: var(--muted); }
+  .card h2 { margin: 0 0 8px; font-family: var(--font-display); font-weight: 700; font-size: 21px; line-height: 1.18; text-wrap: balance; padding-right: 40px; }
+  .card p.blurb { margin: 0 0 16px; color: #d3d0c5; max-width: 46ch; }
+  .card .gamelist { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   .card .gamelist[hidden] { display: none; }
-  .card .gamelist a { display: block; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255,200,87,0.45); color: var(--gold); text-decoration: none; font-weight: 600; font-size: 14px; }
+  .card .gamelist a { display: block; padding: 8px 13px; border-radius: 999px; border: 1px solid rgba(255,200,87,0.45); color: var(--gold); text-decoration: none; font-weight: 600; font-size: 14px; transition: background .15s ease; }
   .card .gamelist a:hover, .card .gamelist a:focus-visible { background: rgba(255,200,87,0.14); }
   .go {
     display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
     font: 600 15px/1 var(--font-body); color: var(--ink); background: var(--gold);
-    padding: 13px 18px; border-radius: 999px;
+    padding: 14px 20px; border-radius: 999px; transition: background .15s ease, transform .12s ease;
   }
   .go:hover { background: #ffd67e; }
-  .go[hidden], .toast[hidden] { display: none; }
+  .go:active { transform: scale(0.97); }
+  .go[hidden], .toast[hidden], .card .soon[hidden] { display: none; }
   button.go { border: 0; cursor: pointer; }
+  button.go:disabled { opacity: 0.6; cursor: default; }
+  .card .soon { display: inline-block; margin: 0; padding: 9px 14px; border-radius: 999px; border: 1px dashed rgba(243,239,228,0.3); color: var(--muted); font-size: 14px; font-weight: 500; }
 
   /* Ebook signup inside the bottom sheet */
   .signup { display: flex; flex-direction: column; gap: 8px; margin: 0; }
@@ -117,29 +148,29 @@
   .signup label { font-size: 13px; color: var(--muted); }
   .signup .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .signup input {
-    flex: 1 1 190px; min-width: 0; font: 500 15px/1.2 var(--font-body); color: var(--paper);
+    flex: 1 1 190px; min-width: 0; font: 500 16px/1.2 var(--font-body); color: var(--paper);
     background: rgba(243,239,228,0.06); border: 1px solid rgba(243,239,228,0.3); border-radius: 999px; padding: 12px 16px;
+    transition: border-color .15s ease, background .15s ease;
   }
   .signup input::placeholder { color: #8d8b81; }
-  .signup input:focus { border-color: var(--gold); outline: none; }
+  .signup input:focus { border-color: var(--gold); background: rgba(243,239,228,0.1); outline: none; }
   .note { margin: 0; font-size: 13px; color: var(--gold); }
-  .panel .rowbtn { width: 100%; display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 12px; border-radius: 10px; border: 0; background: rgba(255,200,87,0.14); color: var(--gold); font: 600 16px/1.45 var(--font-body); text-align: left; cursor: pointer; }
-  .panel .rowbtn small { color: var(--muted); font-weight: 400; font-size: 13px; }
-  .panel .rowbtn:hover { background: rgba(255,200,87,0.22); }
-  .panel .soon { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 12px; color: var(--muted); font-weight: 600; }
-  .panel .soon small { font-weight: 400; font-size: 13px; }
-  .panel .sep { height: 1px; background: rgba(243,239,228,0.14); margin: 6px 4px; }
   .fallback a { color: var(--gold); }
   .toast {
-    position: fixed; z-index: 4; top: 88px; left: 50%; transform: translateX(-50%);
+    position: fixed; z-index: 4; top: calc(var(--pad) + var(--t) + 52px); left: 50%; transform: translateX(-50%);
     font: 700 13px/1 var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap;
     color: var(--gold); background: rgba(27,28,26,0.88); border: 1px solid rgba(255,200,87,0.5);
     padding: 10px 14px; border-radius: 8px; pointer-events: none;
+    animation: flash .22s var(--ease) both;
   }
+  @keyframes flash { from { opacity: 0; transform: translateX(-50%) translateY(-6px); } }
   .x {
-    position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; border-radius: 50%;
-    background: transparent; border: 1px solid rgba(243,239,228,0.25); color: var(--paper); font-size: 18px; line-height: 1; cursor: pointer;
+    position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 50%; padding: 0;
+    display: grid; place-items: center;
+    background: rgba(243,239,228,0.06); border: 1px solid rgba(243,239,228,0.2); color: var(--paper); cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
   }
+  .x:hover { background: rgba(243,239,228,0.14); border-color: rgba(243,239,228,0.4); }
 
   /* YouTube player laid over the TV screen while the TV card is open */
   .tvplayer { position: fixed; z-index: 1; left: 0; top: 0; width: 0; height: 0; background: #000; overflow: hidden; border-radius: 2px; }
@@ -152,7 +183,8 @@
   .phoneplayer .in iframe { width: 100%; height: 100%; border: 0; display: block; }
   .phoneplayer .off { position: absolute; inset: 0; background: #000; pointer-events: none; }   /* the screen going dark from the side */
   /* A game played on the arcade cabinet's screen. The shield stops stray drags from turning the room while you play. */
-  .gameshield { position: fixed; inset: 0; z-index: 3; background: rgba(0,0,0,0.35); }
+  .gameshield { position: fixed; inset: 0; z-index: 3; background: rgba(0,0,0,0.35); animation: dim .3s ease both; }
+  @keyframes dim { from { opacity: 0; } }
   .gameplayer { position: fixed; z-index: 4; left: 0; top: 0; width: 0; height: 0; background: #000; border-radius: 4px; box-shadow: 0 0 0 2px rgba(255,200,87,0.35), 0 20px 60px rgba(0,0,0,0.6); }
   .gameplayer { overflow: hidden; }
   .gameplayer iframe { width: 100%; height: 100%; border: 0; display: block; border-radius: 4px; background: #000; transform-origin: 0 0; }
@@ -160,7 +192,7 @@
   .gameplayer iframe:fullscreen { transform: none !important; width: 100vw !important; height: 100vh !important; border-radius: 0; }
   .gameplayer iframe:-webkit-full-screen { transform: none !important; width: 100vw !important; height: 100vh !important; border-radius: 0; }
   .gameshield[hidden], .gameplayer[hidden], .gamebar[hidden], header.hud[hidden] { display: none; }
-  .gamebar { position: fixed; z-index: 5; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); display: flex; gap: 8px; }
+  .gamebar { position: fixed; z-index: 5; top: calc(var(--pad) + var(--t)); right: calc(var(--pad) + var(--r)); display: flex; gap: 8px; align-items: center; }
   .gamebar .btn { pointer-events: auto; }
   .arcsel.art { justify-content: flex-end; padding: 0; background: #000; }
   .arcsel.art img.ts { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: auto; }
@@ -171,7 +203,6 @@
   .arcsel.art .dots { position: absolute; top: 0.7em; right: 0.8em; z-index: 1; margin: 0; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   @keyframes blink { 50% { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .arcsel.art .start { animation: none; } }
   .arcsel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5em; padding: 0.8em;
     background: radial-gradient(120% 90% at 50% 0%, #1d2a18, #0b0f0a 70%); color: var(--paper); text-align: center; font-family: var(--font-body); overflow: hidden; border-radius: 4px; }
   .arcsel .k { margin: 0; font: 700 0.75em/1 "Courier New", monospace; letter-spacing: 0.25em; color: var(--gold); }
@@ -187,24 +218,46 @@
   .arcsel .dots i { width: 0.45em; height: 0.45em; border-radius: 50%; background: rgba(243,239,228,0.25); }
   .arcsel .dots i.on { background: var(--gold); }
   .gamebar .btn[hidden] { display: none; }
-  .gamebar .name { align-self: center; color: var(--paper); font-weight: 600; font-size: 14px; text-shadow: 0 1px 6px rgba(0,0,0,0.8); margin-right: 4px; }
+  .gamebar .name { color: var(--paper); font-weight: 600; font-size: 14px; text-shadow: 0 1px 6px rgba(0,0,0,0.8); margin-right: 4px; }
 
-  /* Plain list of every link, for anyone who would rather not walk */
+  /* Plain list of every link, for anyone who would rather not walk. It opens under the button that asked for it. */
   .panel {
-    position: fixed; z-index: 5; top: 64px; right: 16px; width: min(320px, calc(100% - 32px));
-    background: rgba(27,28,26,0.94); border: 1px solid rgba(243,239,228,0.18); border-radius: 14px; padding: 8px;
-    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-    box-shadow: 0 18px 50px rgba(0,0,0,0.55);
+    position: fixed; z-index: 5; top: calc(var(--pad) + var(--t) + 46px); right: calc(var(--pad) + var(--r)); width: min(330px, calc(100% - 2 * var(--pad) - var(--l) - var(--r)));
+    max-height: calc(100% - var(--pad) * 2 - var(--t) - var(--b) - 46px); overflow-y: auto;
+    background: rgba(27,28,26,0.94); border: 1px solid var(--edge); border-radius: 18px; padding: 8px;
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    box-shadow: 0 18px 50px rgba(0,0,0,0.5);
+    transform-origin: 100% 0; animation: drop .2s var(--ease) both;
   }
+  @keyframes drop { from { opacity: 0; transform: translateY(-6px) scale(0.97); } }
   .panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .panel a { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 12px; border-radius: 10px; color: var(--paper); text-decoration: none; font-weight: 600; }
-  .panel a small { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .panel a, .panel .rowbtn, .panel .soon { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; padding: 12px; border-radius: 12px; font: 600 16px/1.3 var(--font-body); }
+  .panel a span, .panel .rowbtn span, .panel .soon span { flex: none; white-space: nowrap; }
+  .panel small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--muted); font-weight: 400; font-size: 13px; }
+  .panel a { color: var(--paper); text-decoration: none; transition: background .15s ease; }
   .panel a:hover { background: rgba(255,200,87,0.12); }
+  .panel .rowbtn { width: 100%; border: 0; background: rgba(255,200,87,0.14); color: var(--gold); text-align: left; cursor: pointer; transition: background .15s ease; }
+  .panel .rowbtn:hover { background: rgba(255,200,87,0.22); }
+  .panel .soon { color: var(--muted); }
+  .panel .sep { height: 1px; background: rgba(243,239,228,0.14); margin: 6px 4px; }
 
   .fallback { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--muted); }
   .fallback[hidden] { display: none; }
 
-  @media (prefers-reduced-motion: reduce) { .tag::before { animation: none; } }
+  /* phones: one tight row along the top, no tagline (the line of help at the bottom says the same) */
+  @media (max-width: 560px) {
+    :root { --pad: 12px; }
+    .tagline { display: none; }
+    .brand { height: 38px; padding: 0 13px; border-radius: 999px; display: flex; align-items: center; }
+    .wordmark { font-size: 13px; }
+    .btn .wide { display: none; }
+    .btn { padding: 0 13px; }
+    .card h2 { font-size: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .card.out, .panel, .toast, .gameshield, .arcsel.art .start { animation: none; }
+    .hint p, .loading, .btn, .go { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -219,9 +272,9 @@
 <div class="gamebar" id="gameBar" hidden><span class="name" id="gameName"></span><button class="btn" id="gameMenu" type="button" hidden>Games</button><button class="btn" id="gameFull" type="button" hidden>Full screen</button><button class="btn" id="gameExit" type="button">Exit game</button></div>
 
 <header class="hud top">
-  <div>
+  <div class="brand">
     <h1 class="wordmark">Jay's <span>Studio</span></h1>
-    <p class="tagline">Walk around. Tap anything with a screen.</p>
+    <p class="tagline" id="tagline">Walk around. Tap anything with a screen.</p>
   </div>
   <div class="topr">
     <button class="btn" id="qBtn" type="button" title="Lite is a lighter version of the room for slower phones and connections">Quality</button>
@@ -232,12 +285,13 @@
 <nav class="panel" id="panel" aria-label="All links" hidden><ul id="panelList"></ul></nav>
 
 <section class="card" id="card" aria-live="polite" hidden>
-  <button class="x" id="cardClose" type="button" aria-label="Close">×</button>
+  <button class="x" id="cardClose" type="button" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9m0-9l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   <p class="where" id="cardWhere"></p>
   <h2 id="cardTitle"></h2>
   <p class="blurb" id="cardBlurb"></p>
   <ul class="gamelist" id="cardGames" hidden></ul>
   <a class="go" id="cardLink" href="#" target="_blank" rel="noopener">Open</a>
+  <p class="soon" id="cardSoon" hidden>Coming soon</p>
   <form class="signup" id="cardForm" novalidate hidden>
     <label for="ebookEmail">Your email</label>
     <div class="row">
@@ -248,9 +302,9 @@
   </form>
 </section>
 
-<div class="loading" id="loading"><p id="loadMsg">Opening the studio…</p><div class="bar"><i id="loadBar"></i></div></div>
+<div class="loading" id="loading"><p class="wordmark" aria-hidden="true">Jay's <span>Studio</span></p><div class="bar"><i id="loadBar"></i></div><p id="loadMsg">Opening the studio…</p></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<div class="hud hint" id="hint"><p>Drag to look · Tap the floor to walk · Tap an object to open it</p></div>
+<div class="hud hint" id="hint"><p id="hintText">Drag to look around</p></div>
 <div class="fallback" id="fallback" hidden><p>This browser could not start the 3D room. Use “All links” at the top right<span id="fallbackFlat" hidden>, or open the <a id="fallbackFlatLink" href="#" target="_blank" rel="noopener">2D version</a></span>.</p></div>
 
 <script src="/site-data.js"></script>
@@ -290,7 +344,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     if (L.signup) {
       const b = document.createElement("button"); b.type = "button"; b.className = "rowbtn";
       b.addEventListener("click", () => selectFn(k));
-      row(b, "Free ebook", L.title);
+      row(b, "Free ebook", L.title.split(":")[0]);
     } else if (L.url) {
       const a = document.createElement("a"); a.href = L.url; a.target = "_blank"; a.rel = "noopener";
       row(a, L.title, L.where);
@@ -321,9 +375,8 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       note.textContent = why === "invalid" ? "That address didn't go through. Check it and try again." : "Something went wrong. Try again in a minute.";
     }).finally(() => { btn.disabled = false; });
   });
-  listBtn.addEventListener("click", () => {
-    const open = panel.hidden; panel.hidden = !open; listBtn.setAttribute("aria-expanded", String(open));
-  });
+  function showPanel(open) { panel.hidden = !open; listBtn.setAttribute("aria-expanded", String(open)); }
+  listBtn.addEventListener("click", () => showPanel(panel.hidden));
   function openCard(key) {
     const L = LINKS[key]; if (!L) return;
     $("cardWhere").textContent = L.where; $("cardTitle").textContent = L.title; $("cardBlurb").textContent = L.blurb;
@@ -338,20 +391,55 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     gl.hidden = !gl.children.length;
     const f = $("cardForm"); f.hidden = !(L.signup && !L.url);
     if (!f.hidden) { $("ebookBtn").textContent = L.cta; $("ebookNote").hidden = true; }
-    cardKey = key; card.hidden = false; $("hint").hidden = true; panel.hidden = true; listBtn.setAttribute("aria-expanded", "false");
+    $("cardSoon").hidden = !!L.url || !f.hidden || !gl.hidden;                // nothing to open yet: say so
+    clearTimeout(cardTimer); card.classList.remove("out");
+    cardKey = key; card.hidden = false; showPanel(false); help.hide(); help.did("open");
   }
-  function closeCard() { cardKey = null; card.hidden = true; $("hint").hidden = false; }
-  let cardKey = null, toastTimer = 0, playFn = null;
+  function closeCard() {
+    if (cardKey === null && card.hidden) return;
+    cardKey = null; card.classList.add("out"); clearTimeout(cardTimer);
+    cardTimer = setTimeout(() => { card.hidden = true; card.classList.remove("out"); }, reduceMotion ? 0 : 160);       // it sinks away first
+    help.show();
+  }
+  let cardKey = null, cardTimer = 0, toastTimer = 0, playFn = null;
+
+  /* ---------- the line of help ----------
+     One short line at the bottom: the next thing you haven't tried yet (look, walk, open something). Doing it, or
+     waiting a few seconds, brings the next one; after the last it goes away for good. It steps aside while a card
+     or the arcade is open. */
+  const help = (function () {
+    const el = $("hint"), text = $("hintText"), touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    const SAY = touch ? { look: "Drag to look around", walk: "Tap the floor to walk there", open: "Tap anything with a screen" }
+      : { look: "Drag to look around", walk: "Click the floor to walk there, or use the arrow keys", open: "Click anything with a screen" };
+    const order = ["look", "walk", "open"], done = {}; let at = "look", shown = 0, timer = 0, over = false, busy = false;
+    if (!touch) $("tagline").textContent = "Walk around. Click anything with a screen.";
+    text.textContent = SAY[at];
+    function next() {
+      clearTimeout(timer); const left = order.filter((k) => !done[k]);
+      if (!left.length || shown >= order.length * 2) { over = true; el.classList.add("away"); setTimeout(() => { el.hidden = true; }, reduceMotion ? 0 : 320); return; }
+      const k = left[(left.indexOf(at) + 1) % left.length]; shown++; timer = setTimeout(next, 7000);
+      if (k === at) return;                                                   // the only one left is already showing
+      el.classList.add("away");
+      setTimeout(() => { at = k; text.textContent = SAY[k]; if (!busy) el.classList.remove("away"); }, reduceMotion ? 0 : 300);
+    }
+    return {
+      start() { if (!over && !timer) { shown = 1; timer = setTimeout(next, 7000); } },                              // called once the room is on screen
+      did(k) { if (over || done[k]) return; done[k] = true; if (k === at) { clearTimeout(timer); timer = setTimeout(next, 900); } },      // you've got that one: on to the next
+      hide() { busy = true; el.classList.add("away"); },
+      show() { busy = false; if (!over) el.classList.remove("away"); }
+    };
+  })();
   function toast(msg) {
     const t = $("toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 1800);
   }
   $("cardClose").addEventListener("click", closeCard);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (exitFn && exitFn()) return; closeCard(); panel.hidden = true; } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (exitFn && exitFn()) return; closeCard(); showPanel(false); } });
   let exitFn = null;
 
 
-  if (!window.THREE || !THREE.GLTFLoader) { $("loading").hidden = true; $("fallback").hidden = false; return; }
+  const noRoom = () => { $("loading").hidden = true; $("fallback").hidden = false; $("hint").hidden = true; $("tagline").hidden = true; $("qBtn").hidden = true; };      // the 3D room can't start: the link list still works
+  if (!window.THREE || !THREE.GLTFLoader) { noRoom(); return; }
 
   /* ---------- quality: Full or Lite ----------
      Same room, two weights. Lite loads a low-poly model with half-size textures and draws fewer
@@ -371,21 +459,23 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   if (quality !== "lite" && quality !== "full") quality = autoQuality();
   const LITE = quality === "lite";
   const qBtn = $("qBtn");
-  qBtn.textContent = "Quality: " + (LITE ? "Lite" : "Full");
+  qBtn.innerHTML = '<svg width="15" height="12" viewBox="0 0 15 12" aria-hidden="true" fill="currentColor"><rect x="0" y="7" width="3.4" height="5" rx="1"/><rect class="' + (LITE ? "off" : "") + '" x="5.8" y="3.5" width="3.4" height="8.5" rx="1"/><rect class="' + (LITE ? "off" : "") + '" x="11.6" y="0" width="3.4" height="12" rx="1"/></svg><span><span class="wide">Quality: </span>' + (LITE ? "Lite" : "Full") + "</span>";
   qBtn.setAttribute("aria-label", "Quality is " + (LITE ? "Lite" : "Full") + ". Switch to " + (LITE ? "Full" : "Lite"));
   qBtn.addEventListener("click", () => {
     const next = LITE ? "full" : "lite";
     try { localStorage.setItem(Q_KEY, next); } catch (e) {}
     let u = location.pathname + "?quality=" + next;
     try { const q = new URLSearchParams(location.search); q.set("quality", next); u = location.pathname + "?" + q.toString(); } catch (e) {}
-    location.replace(u);
+    const ld = $("loading"); $("loadMsg").textContent = "Switching to " + (LITE ? "Full" : "Lite") + "…"; $("loadBar").style.width = "0";     // the room fades out before the other one loads
+    ld.hidden = false; ld.classList.add("out"); void ld.offsetWidth; ld.classList.remove("out");
+    setTimeout(() => location.replace(u), reduceMotion ? 0 : 420);
   });
 
   /* ---------- renderer ---------- */
   const canvas = $("scene");
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: !LITE, powerPreference: "high-performance" }); }
-  catch (err) { $("loading").hidden = true; $("fallback").hidden = false; return; }
+  catch (err) { noRoom(); return; }
   let pixelRatio = Math.min(window.devicePixelRatio || 1, LITE ? 1.25 : 2);
   renderer.setPixelRatio(pixelRatio);
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -427,6 +517,13 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.flipY = false; return t;
   }
   const screenMat = (tex) => new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+  /* words painted on the room's screens use the page's own typefaces. They are drawn once straight away, and again when the typefaces have arrived. */
+  const TYPE = { display: '"Unbounded", "Arial Black", Arial, sans-serif', body: '"Instrument Sans", Arial, sans-serif' };
+  const coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);              // a finger, not a mouse
+  function whenTypeArrives(redraw) {
+    if (!document.fonts || !document.fonts.load) return;
+    Promise.all([document.fonts.load('700 30px "Unbounded"'), document.fonts.load('600 26px "Instrument Sans"')]).then(redraw, () => {});
+  }
   const V = (p) => new THREE.Vector3(p[0], p[1], p[2]);
   const centre = (pts) => pts.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
 
@@ -556,7 +653,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     for (let k = 0; k < 150; k++) { let x = rnd() * N, y = rnd() * N, a = rnd() * 6.3; c.beginPath(); c.moveTo(x, y); for (let i = 0; i < 26; i++) { x += Math.cos(a) * 1.6 * px; y += Math.sin(a) * 1.6 * px; c.lineTo(x, y); a += bell() * 0.28; } c.stroke(); }
     const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(LITE ? 1 : 4, renderer.capabilities.getMaxAnisotropy()); return t;
   }
-  let grain = null, wear = null;
+  let grain = null, wear = null, outside = null, paintFailed = null;      // painted by this page while the model downloads (see "load the model")
 
   /* ---------- reflections ----------
      Flat things mirror the room properly (planar reflection): the room is drawn a second time, small, from below the floor, and
@@ -697,6 +794,184 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     };
   }
 
+  /* ---------- the view out of the windows ----------
+     The glass is not a picture stuck on the window. Each pixel of it looks out along the line from your eye, so the horizon
+     stays level with you and nearer things slide past further ones as you walk, the way a real view does. Four things are out
+     there: a sky with a few clouds and far hills (one wide picture, looked up by direction), a row of houses among trees 40 m
+     out and a row of garden trees 12 m out (two strips standing on the ground, looked up by where the line of sight crosses
+     them), and the lawn one floor below, with the trees' shadows lying on it. The sun sits where the baked sunlight comes
+     from (SUN in model-src/build.py), so the bright patch of sky lines up with the sun patches on the floor; it is a soft,
+     hazy sun, because the room is lit mostly from its ceiling (model-src/overhead.py).
+     Everything is painted here at load, by arithmetic alone, so it looks the same in every browser and nothing is downloaded.
+     It is exposed for the room, like a photo taken indoors: bright, a little washed out and slightly out of focus. */
+  function outsideView() {
+    const EL0 = -0.06, EL1 = 1.22, GY = -3.2;                 // the sky picture runs from just under the horizon to 70 degrees up; the lawn is 3.2 m below the floor
+    const NEAR = { z: 12, wide: 36, high: 10 }, FAR = { z: 40, wide: 78, high: 13 };
+    const SUN = new THREE.Vector3(0.12, 0.575, 0.81).normalize(), HAZE = [205, 220, 214];
+    let seed = 41; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, span = (a, b) => a + (b - a) * rnd();
+    const NL = 64, lat = new Float32Array(NL * NL); for (let i = 0; i < lat.length; i++) lat[i] = rnd();
+    const ease = (t) => t * t * (3 - 2 * t), step01 = (a, b, v) => ease(Math.max(0, Math.min(1, (v - a) / (b - a))));
+    /* smooth noise that repeats every `per` cells sideways, so a strip joins up with itself */
+    function noise(x, y, per) {
+      const xi = Math.floor(x), yi = Math.floor(y), fx = ease(x - xi), fy = ease(y - yi), a = (yi & 63) * NL, b = ((yi + 1) & 63) * NL;
+      let c = xi % per; if (c < 0) c += per; let d = c + 1; if (d >= per) d -= per; c &= 63; d &= 63;
+      return (lat[a + c] * (1 - fx) + lat[a + d] * fx) * (1 - fy) + (lat[b + c] * (1 - fx) + lat[b + d] * fx) * fy;
+    }
+    function cloudy(x, y, n) { let s = 0, a = 0.5, all = 0; for (let o = 0; o < n; o++) { s += a * noise(x, y, 64); all += a; x = x * 2.03 + 17.1; y = y * 2.03 + 5.7; a *= 0.5; } return s / all; }
+
+    /* sky, clouds and two lines of far hills */
+    function sky(W, H) {
+      const px = new Uint8Array(W * H * 4), farHill = new Float32Array(W), midHill = new Float32Array(W);
+      for (let i = 0; i < W; i++) { const az = ((i + 0.5) / W - 0.5) * Math.PI; farHill[i] = 0.020 + 0.050 * cloudy(az * 1.9 + 9.3, 0.5, 4); midHill[i] = 0.004 + 0.036 * cloudy(az * 4.3 + 3.1, 7.7, 4); }
+      for (let j = 0, k = 0; j < H; j++) {
+        const el = EL1 - (j + 0.5) / H * (EL1 - EL0), sy = Math.sin(el), cy = Math.cos(el);
+        for (let i = 0; i < W; i++, k += 4) {
+          const az = ((i + 0.5) / W - 0.5) * Math.PI, dx = Math.sin(az) * cy, dz = Math.cos(az) * cy;
+          const up = Math.pow(Math.max(0, sy), 0.5), near = Math.pow(Math.max(0, dx * SUN.x + sy * SUN.y + dz * SUN.z), 5);
+          let r = 238 - 82 * up, g = 243 - 46 * up, b = 247 - 10 * up;                                      // pale at the horizon, bluer overhead
+          r += (255 - r) * 0.42 * near; g += (252 - g) * 0.42 * near; b += (240 - b) * 0.42 * near;       // the sky whitens toward the sun
+          if (sy > 0.015) {                                                                               // clouds lie on a flat layer, so they bunch up toward the horizon
+            const u = dx / sy * 0.42 + 3.1, v = dz / sy * 0.42 + 1.7, n = cloudy(u, v, 5), body = step01(0.59, 0.76, n) * step01(0.015, 0.14, sy);
+            if (body > 0) { const lit = 0.55 + 0.45 * step01(0.56, 0.80, n + 0.10 * (cloudy(u * 3.1, v * 3.1, 2) - 0.5)), cr = 214 + 41 * lit, cg = 222 + 32 * lit, cb = 234 + 20 * lit, a = body * 0.94; r += (cr - r) * a; g += (cg - g) * a; b += (cb - b) * a; }
+          }
+          let a = step01(farHill[i] + 0.004, farHill[i] - 0.004, el); r += (184 - r) * a; g += (203 - g) * a; b += (221 - b) * a;
+          a = step01(midHill[i] + 0.004, midHill[i] - 0.004, el); r += (176 - r) * a; g += (199 - g) * a; b += (196 - b) * a;
+          a = step01(0.012, -0.004, el); r += (HAZE[0] - r) * a; g += (HAZE[1] - g) * a; b += (HAZE[2] - b) * a;
+          px[k] = r; px[k + 1] = g; px[k + 2] = b; px[k + 3] = 255;
+        }
+      }
+      return px;
+    }
+
+    /* foliage is built from leaf clumps: each one a little ball, lit by the sky on top, dark underneath and in the gaps between,
+       with the sun behind catching its upper edge. Trees are clumps gathered into crowns over a trunk, above a line of shrubs. */
+    const LEAF = [[[26, 44, 28], [60, 92, 50], [132, 160, 84]], [[32, 48, 26], [72, 98, 46], [150, 166, 86]], [[24, 44, 34], [52, 88, 60], [120, 156, 104]], [[30, 46, 24], [68, 94, 42], [142, 160, 78]]];
+    /* a row of trees over shrubs, W by H pixels showing `wide` by `high` metres. plan: [centre x, crown centre height, half width, half height, kind], in metres.
+       P.clump is the size of a leaf clump in metres. Colour is stored already multiplied by how solid the pixel is, so soft edges never pick up a dark fringe. */
+    function foliage(W, H, wide, high, plan, shrub, P) {
+      const px = new Uint8Array(W * H * 4), mx = wide / W, my = high / H, col = [0, 0, 0];
+      const nx = Math.round(wide / P.clump), cs = wide / nx, ny = Math.ceil(high / cs) + 2;
+      /* one clump to a square of the grid, shoved about inside it; a second, finer set sits on top */
+      const jig = (n) => { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = rnd(); a[i * 3 + 1] = rnd(); a[i * 3 + 2] = span(0.62, 1.0); } return a; };
+      const big = jig(nx * ny), small = jig(nx * 2 * ny * 2), cells = Math.round(wide / 0.9), kx = cells / wide;
+      /* nearest clump at (x, y): its height above the crown there (0..1) and which way that bit of it faces */
+      function clump(x, y, set, n, size, out) {
+        const gx = x / size, gy = y / size, cx = Math.floor(gx), cy = Math.floor(gy); let best = 0, bx = 0, by = 0;
+        for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) {
+          let X = cx + p, Y = cy + q; if (Y < 0) continue; const xi = ((X % n) + n) % n, k = (Math.min(Y, set.length / 3 / n - 1) * n + xi) * 3;
+          const r = set[k + 2] * 0.78, dx = (gx - (X + set[k])) / r, dy = (gy - (Y + set[k + 1])) / r, h2 = 1 - dx * dx - dy * dy;
+          if (h2 > best) { best = h2; bx = dx; by = dy; }
+        }
+        out[0] = Math.sqrt(best); out[1] = bx; out[2] = by;
+      }
+      const A = [0, 0, 0], B = [0, 0, 0];
+      for (let i = 0; i < W; i++) {
+        const x = (i + 0.5) * mx, near = [], turn = x / wide * 6.2832;
+        for (const t of plan) { let dx = x - t[0]; dx -= wide * Math.round(dx / wide); if (Math.abs(dx) < t[2] * 1.5) near.push([dx, t]); }
+        const sh = shrub * (1 + 0.22 * Math.sin(turn * 3 + 1) + 0.14 * Math.sin(turn * 7 + 2) + 0.08 * Math.sin(turn * 17));
+        for (let j = 0; j < H; j++) {
+          const y = (H - j - 0.5) * my, k = (j * W + i) * 4;
+          let F = -9, kind = 0, lift = 0, trunk = 0;
+          for (const n of near) {
+            const t = n[1], f = 1 - (n[0] / t[2]) * (n[0] / t[2]) - ((y - t[1]) / t[3]) * ((y - t[1]) / t[3]);
+            if (f > F) { F = f; kind = t[4]; lift = (y - (t[1] - t[3])) / (2 * t[3]); }
+            if (y < t[1]) trunk = Math.max(trunk, Math.min(1, (P.trunk * (0.6 + 0.4 * t[2] / 3) * (1 - 0.35 * y / t[1]) - Math.abs(n[0] + 0.12 * Math.sin(y * 0.7 + t[0]))) / mx + 0.5));
+          }
+          const fs = 1 - (y / sh) * (y / sh) * (y / sh);                                                 // the shrubs along the bottom
+          if (fs > F) { F = fs * 0.8; kind = 0; lift = y / sh * 0.55; }
+          if (F < -0.95 && trunk <= 0) continue;                                                       // open sky: nothing below can reach this far out of a crown
+          const lump = noise(x * kx, y * kx, cells), fine = noise(x * kx * 4, y * kx * 4 + 3.3, cells * 4), tiny = noise(x * kx * 9, y * kx * 9 + 7.1, cells * 9);
+          clump(x, y, big, nx, cs, A); clump(x + 0.37, y + 0.21, small, nx * 2, cs / 2, B);
+          const twig = B[0] * (0.62 + 0.5 * fine), hgt = Math.max(A[0], twig), fx = A[0] > twig ? A[1] : B[1], fy = A[0] > twig ? A[2] : B[2];
+          /* the crown's edge follows the clumps: a clump near the edge sticks out, a gap between clumps bites in */
+          F += (lump - 0.5) * P.ragged + (hgt - 0.55) * 0.55 + (fine - 0.5) * 0.25 + (tiny - 0.5) * 0.22;
+          let a = step01(0.0, 0.10, F);
+          const foot = step01(0.04, 0.22 + 0.5 * fine, y); a *= foot; trunk *= foot;                    // the grass comes up unevenly round the bottom
+          if (a <= 0.003 && trunk <= 0.003) continue;
+          const L = LEAF[kind % LEAF.length];
+          /* light: sky from above on every clump's top, shade underneath and deep between clumps, and the sun behind catching the top edges */
+          const high = Math.max(0, Math.min(1, lift)), upward = 0.5 + 0.5 * Math.max(-1, Math.min(1, fy * 1.15 + fx * 0.15));
+          const body = Math.max(0, Math.min(1, 0.03 + 0.26 * high + 0.58 * upward * (0.35 + 0.65 * hgt) + (fine - 0.5) * 0.20 + (tiny - 0.5) * 0.30));
+          const rim = step01(0.25, 0.9, fy + fx * 0.15) * (1 - hgt * hgt) * step01(0.0, 0.35, hgt) * (0.25 + 0.75 * high), thin = 1 - step01(0.03, 0.45, F);
+          const w1 = Math.min(1, body / 0.5), w2 = Math.max(0, Math.min(1, (body - 0.42) / 0.5)) * 0.55 + rim * 0.75 + thin * 0.35;
+          for (let q = 0; q < 3; q++) { let v = L[0][q] + (L[1][q] - L[0][q]) * w1; v += (L[2][q] - v) * Math.min(1, w2); col[q] = v; }
+          const wood = trunk * (1 - a);                                                                // the trunk shows wherever the leaves leave a gap
+          px[k] = col[0] * a + 60 * wood; px[k + 1] = col[1] * a + 56 * wood; px[k + 2] = col[2] * a + 46 * wood; px[k + 3] = 255 * (a + wood);
+        }
+      }
+      return px;
+    }
+    function trees(W, H) {
+      const plan = []; let x = 1.5;
+      while (x < NEAR.wide - 2.5) {
+        const big = rnd() < 0.3, h = big ? span(7.0, 8.6) : span(4.4, 6.2), w = big ? span(5.2, 6.6) : span(3.6, 5.2), bare = h * span(0.20, 0.30);
+        plan.push([x + w / 2, bare + (h - bare) / 2, w / 2, (h - bare) / 2, rnd() * LEAF.length | 0]);
+        x += w * span(0.62, 0.92) + (rnd() < 0.38 ? span(2.0, 5.0) : 0);
+      }
+      return foliage(W, H, NEAR.wide, NEAR.high, plan, 1.5, { clump: 1.0, ragged: 0.75, trunk: 0.11 });
+    }
+    /* houses far off with trees among them: mostly roofs and upper floors show over the gardens */
+    function houses(W, H) {
+      const plan = []; let x = 0;
+      while (x < FAR.wide - 2) { const h = span(6.5, 12.2), w = span(5, 8.5); plan.push([x + w / 2, h * 0.58, w / 2, h * 0.42, rnd() * LEAF.length | 0]); x += w * span(0.5, 0.85) + (rnd() < 0.3 ? span(3, 9) : 0); }
+      const px = foliage(W, H, FAR.wide, FAR.high, plan, 2.6, { clump: 1.5, ragged: 0.7, trunk: 0.13 });
+      const WALLS = [[231, 226, 214], [217, 211, 196], [233, 220, 198], [207, 214, 216], [220, 202, 180]], ROOFS = [[125, 116, 105], [140, 111, 92], [111, 116, 122], [147, 128, 107]];
+      const built = []; x = 2;
+      while (x < FAR.wide - 14) { const w = span(8, 13), floors = rnd() < 0.55 ? 2 : 1; built.push({ x0: x, w, wall: 2.9 * floors + 0.5, roof: span(1.7, 2.7), wc: WALLS[rnd() * WALLS.length | 0], rc: ROOFS[rnd() * ROOFS.length | 0], floors }); x += w + span(4, 12); }
+      const mx = FAR.wide / W, my = FAR.high / H;
+      for (let i = 0; i < W; i++) for (let j = 0; j < H; j++) {
+        const X = (i + 0.5) * mx, y = (H - j - 0.5) * my, k = (j * W + i) * 4, behind = 1 - px[k + 3] / 255;
+        if (behind < 0.005) continue;
+        for (const b of built) {
+          const u = X - b.x0; if (u < -0.6 || u > b.w + 0.6) continue;
+          let c = null;
+          if (y < b.wall && u >= 0 && u <= b.w) {
+            c = y > b.wall - 0.45 ? b.wc.map((v) => v * 0.82) : b.wc;                                      // shade under the eaves
+            const n = Math.max(2, Math.round(b.w / 2.6)), wu = (u / b.w * n) % 1, fl = (y - 1.0) / 2.9, wy = fl - Math.floor(fl);
+            if (fl >= 0 && fl < b.floors && wu > 0.30 && wu < 0.70 && wy > 0.12 && wy < 0.56) c = [86, 98, 112];       // windows
+          } else if (y >= b.wall && y < b.wall + b.roof * (1 - Math.abs(u - b.w / 2) / (b.w / 2 + 0.6))) c = b.rc;
+          if (c) { px[k] += c[0] * behind; px[k + 1] += c[1] * behind; px[k + 2] += c[2] * behind; px[k + 3] = 255; break; }
+        }
+      }
+      return px;
+    }
+    const pic = (data, w, h, repeat) => { const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; if (repeat) t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
+    const bits = new Uint8Array(64 * 64 * 4); for (let i = 0; i < bits.length; i++) bits[i] = 255 * rnd();
+    const speck = pic(bits, 64, 64, true); speck.wrapT = THREE.RepeatWrapping;
+    const f = (v) => v.toFixed(4), W = LITE ? 512 : 1024;                    // Lite paints the two strips at half size
+    return new THREE.ShaderMaterial({
+      uniforms: { sky: { value: pic(sky(512, 256), 512, 256) }, trees: { value: pic(trees(W, W / 4), W, W / 4, true) }, houses: { value: pic(houses(W, W / 8), W, W / 8, true) }, speck: { value: speck }, sun: { value: SUN } },
+      vertexShader: "varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
+      fragmentShader: `
+        uniform sampler2D sky, trees, houses, speck; uniform vec3 sun; varying vec3 vW;
+        const vec3 HAZE = vec3(${HAZE.map((v) => f(v / 255)).join()});
+        vec4 standing(sampler2D row, vec3 eye, vec3 d, float z, float wide, float high, float slide, float soft) {          // what the line of sight meets on a strip z metres out; nothing above or below it
+          vec3 p = eye + d * ((z - eye.z) / d.z); float v = 1.0 - (p.y - (${f(GY)})) / high;
+          return texture2D(row, vec2(p.x / wide + slide, clamp(v, 0.004, 0.996)), soft) * step(0.0, v) * step(v, 1.0);
+        }
+        void main() {
+          vec3 eye = cameraPosition, d = normalize(vW - eye); d.z = max(d.z, 0.03); d = normalize(d);
+          vec3 col = texture2D(sky, vec2(atan(d.x, d.z) / 3.14159265 + 0.5, (${f(EL1)} - asin(clamp(d.y, -1.0, 1.0))) / ${f(EL1 - EL0)})).rgb;
+          /* the lawn, mottled, with the garden trees' shadows lying toward the house, fading into haze far away */
+          float t = (${f(GY)} - eye.y) / min(d.y, -0.002); vec2 g = eye.xz + d.xz * t;
+          vec3 lawn = vec3(0.47, 0.60, 0.33) * (0.80 + 0.24 * texture2D(speck, g * 0.021).r + 0.14 * texture2D(speck, g * 0.19).g);
+          float reach = (${f(NEAR.z)} - g.y) / sun.z, up = sun.y * reach / ${f(NEAR.high)};                      // the point of the tree row that the sun passes on its way to this bit of grass
+          float shade = texture2D(trees, vec2((g.x + sun.x * reach) / ${f(NEAR.wide)}, 1.0 - min(up, 0.996)), 2.5).a * step(0.0, reach) * step(up, 1.0);
+          lawn *= (1.0 - 0.42 * shade) * (1.0 - 0.3 * exp(-max(reach, 0.0) * 0.9));                          // darkest right under the shrubs
+          col = mix(col, mix(lawn, HAZE, 1.0 - exp(-t / 150.0)), step(d.y, 0.0));
+          vec4 h = standing(houses, eye, d, ${f(FAR.z)}, ${f(FAR.wide)}, ${f(FAR.high)}, 0.37, 0.5);
+          h.rgb = mix(h.rgb, HAZE * h.a, 0.42);                                                              // the air between here and the houses
+          col = col * (1.0 - h.a) + h.rgb;
+          vec4 n = standing(trees, eye, d, ${f(NEAR.z)}, ${f(NEAR.wide)}, ${f(NEAR.high)}, 0.0, 0.6);
+          col = col * (1.0 - n.a) + n.rgb;
+          float s = max(dot(d, sun), 0.0);
+          col += vec3(1.0, 0.96, 0.86) * (pow(s, 900.0) * 2.5 + pow(s, 60.0) * 0.40 + pow(s, 9.0) * 0.09);     // the sun behind thin haze, its glare, and the glow it spreads over everything near it
+          col = 1.0 - (1.0 - col) * 0.84;                                                                    // exposed for the room: outdoors runs bright
+          gl_FragColor = vec4(min(col, 1.0), 1.0);
+        }`
+    });
+  }
+
   const gltfLoader = new THREE.GLTFLoader();
   if (window.MeshoptDecoder) gltfLoader.setMeshoptDecoder(window.MeshoptDecoder);
   /* one room's model and its picture sheets */
@@ -708,10 +983,13 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   }
   /* the living side opens first; the bedroom and the bathroom follow (see "the other rooms") */
   Promise.all([loadRoom("living"), fetch(MODEL + "meta.json").then((r) => { if (!r.ok) throw new Error("meta"); step(); return r.json(); })]).then((r) => {
-    grain = grainTexture(LITE ? 256 : 512); wear = wearTexture(LITE ? 512 : 1024);
+    if (paintFailed) throw paintFailed;
     boot(r[0], r[1]);
-    const ld = $("loading"); ld.classList.add("out"); setTimeout(() => { ld.hidden = true; }, 450);
-  }).catch((err) => { $("loading").hidden = true; $("fallback").hidden = false; if (window.console) console.error(err); });
+    const ld = $("loading"); ld.classList.add("out"); setTimeout(() => { ld.hidden = true; }, 750); help.start();
+  }).catch((err) => { noRoom(); if (window.console) console.error(err); });
+  /* The model is on its way down now. Meanwhile the page paints what it makes itself (the fine grain, the wear and the view
+     outside), so that work costs no waiting: the room opens as soon as the download ends. */
+  try { grain = grainTexture(LITE ? 256 : 512); wear = wearTexture(LITE ? 512 : 1024); outside = outsideView(); } catch (err) { paintFailed = err; }
 
   function boot(living, meta) {
   const dyn = {};
@@ -722,7 +1000,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       const m = o.name.match(/^(?:mid|lite)_([a-z]+)/);
       if (m && r.T[m[1]]) { o.material = new THREE.MeshBasicMaterial({ map: r.T[m[1]] }); addDetail(o, name, m[1]); o.renderOrder = /floor|shell/.test(m[1]) ? -1 : -2; return; }     // what stands in the room first, then only the floor and wall still showing
       dyn[o.name] = o; o.matrixAutoUpdate = true;
-      if (/^pane/.test(o.name)) o.material = screenMat(skyTex);
+      if (/^pane/.test(o.name)) o.material = outside;                                             // what the windows look out on
     });
     const gap = { living: [4.45, 5.364, -6.44], bedroom: [8.52, 9.28, -3.985] }[name];             // darkness behind a closed door, so its gaps don't glow
     if (gap) { const m = new THREE.Mesh(new THREE.PlaneGeometry(gap[1] - gap[0] + 0.06, 2.06), new THREE.MeshBasicMaterial({ color: 0x15120f })); m.position.set((gap[0] + gap[1]) / 2, 1.03, gap[2]); g.add(m); }
@@ -737,12 +1015,6 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   Object.keys(meta.screens).forEach((k) => { S[k] = meta.screens[k].map(V); });
   const P = meta.pieces;
 
-  /* windows: soft daylight behind the frames */
-  const skyTex = canvasTex(64, 256, (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, 0, h);
-    grd.addColorStop(0, "#bcd9f2"); grd.addColorStop(0.62, "#eef4f6"); grd.addColorStop(0.63, "#c9d6b4"); grd.addColorStop(1, "#9db58a");
-    g.fillStyle = grd; g.fillRect(0, 0, w, h);
-  });
   furnish("living", living);
 
   /* ============================================================
@@ -768,8 +1040,9 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     const tex = liveTex(tvC);
     const nz = document.createElement("canvas"); nz.width = 96; nz.height = 54;
     const nctx = nz.getContext("2d"), nimg = nctx.createImageData(96, 54);
+    const chip = (x, y, bw, bh) => { const r = 8; c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + bw, y, x + bw, y + bh, r); c.arcTo(x + bw, y + bh, x, y + bh, r); c.arcTo(x, y + bh, x, y, r); c.arcTo(x, y, x + bw, y, r); c.fill(); };
     function badge(i) {
-      c.fillStyle = "rgba(27,28,26,0.8)"; c.fillRect(w - 118, 16, 102, 40);
+      c.fillStyle = "rgba(27,28,26,0.8)"; chip(w - 118, 16, 102, 40);
       c.fillStyle = "#FFC857"; c.font = "bold 26px Courier New, monospace"; c.textAlign = "center"; c.fillText("CH " + (i + 1), w - 67, 45);
     }
     function playDisc(bg) {
@@ -802,7 +1075,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       c.fillStyle = "rgba(255,200,87,0.92)"; c.beginPath(); c.arc(w / 2, h / 2, 40, 0, Math.PI * 2); c.fill();
       c.fillStyle = "#1b1c1a"; c.beginPath(); c.moveTo(w / 2 - 12, h / 2 - 20); c.lineTo(w / 2 + 22, h / 2); c.lineTo(w / 2 - 12, h / 2 + 20); c.closePath(); c.fill();
       if (L.title) {
-        c.fillStyle = "#f3efe4"; c.font = "bold 26px Arial, sans-serif"; c.textAlign = "left";
+        c.fillStyle = "#f3efe4"; c.font = "600 26px " + TYPE.body; c.textAlign = "left";
         c.fillText(fitText(L.title, w - 48), 24, h - 26);
       }
     }
@@ -813,28 +1086,30 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
         for (let i = 0; i < d.length; i += 4) { const v = 30 + Math.random() * 200; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
         nctx.putImageData(nimg, 0, 0); c.imageSmoothingEnabled = false; c.drawImage(nz, 0, 0, w, h);
         c.fillStyle = "rgba(27,28,26,0.82)"; c.fillRect(w / 2 - 170, h / 2 - 44, 340, 88);
-        c.fillStyle = "#f3efe4"; c.font = "bold 40px Arial Black, Arial, sans-serif"; c.textAlign = "center"; c.fillText("NO SIGNAL", w / 2, h / 2 + 2);
-        c.fillStyle = "#FFC857"; c.font = "22px Arial, sans-serif"; c.fillText("coming soon", w / 2, h / 2 + 30);
+        c.fillStyle = "#f3efe4"; c.font = "700 34px " + TYPE.display; c.textAlign = "center"; c.fillText("NO SIGNAL", w / 2, h / 2 + 2);
+        c.fillStyle = "#FFC857"; c.font = "500 22px " + TYPE.body; c.fillText("coming soon", w / 2, h / 2 + 30);
       } else if (ch.screen === "facebook") {
         c.fillStyle = "#1b1c1a"; c.fillRect(0, 0, w, h);
         c.fillStyle = "#2E2E2E"; for (let i = 0; i < 7; i++) c.fillRect(i * 100 - 20, 0, 50, h);
         playDisc("#1b1c1a");
         c.fillStyle = "#508B3F"; c.fillRect(0, h - 92, w, 6);
-        c.fillStyle = "#f3efe4"; c.font = "bold 34px Arial Black, Arial, sans-serif"; c.textAlign = "center"; c.fillText("FOLLOW ON FACEBOOK", w / 2, h - 40);
+        c.fillStyle = "#f3efe4"; c.font = "700 28px " + TYPE.display; c.textAlign = "center"; c.fillText("FOLLOW ON FACEBOOK", w / 2, h - 40);
       } else if (latest[chIndex]) {
         drawThumb(latest[chIndex]);
       } else {
         const grd = c.createLinearGradient(0, 0, w, h); grd.addColorStop(0, "#3d6f30"); grd.addColorStop(1, "#23401c");
         c.fillStyle = grd; c.fillRect(0, 0, w, h);
+        const glow = c.createRadialGradient(w / 2, h / 2 - 16, 40, w / 2, h / 2 - 16, 300); glow.addColorStop(0, "rgba(255,200,87,0.16)"); glow.addColorStop(1, "rgba(255,200,87,0)");
+        c.fillStyle = glow; c.fillRect(0, 0, w, h);
         playDisc("#1b1c1a");
-        c.fillStyle = "#f3efe4"; c.font = "bold 34px Arial Black, Arial, sans-serif"; c.textAlign = "center"; c.fillText(window.SITE_PLAYER && window.SITE_PLAYER(ch) ? "TAP TO WATCH" : "WATCH ON YOUTUBE", w / 2, h - 44);
+        c.fillStyle = "#f3efe4"; c.font = "700 28px " + TYPE.display; c.textAlign = "center"; c.fillText(window.SITE_PLAYER && window.SITE_PLAYER(ch) ? (coarse ? "TAP TO WATCH" : "CLICK TO WATCH") : "WATCH ON YOUTUBE", w / 2, h - 46);
         c.fillStyle = "rgba(243,239,228,0.25)"; c.fillRect(40, h - 24, w - 80, 6); c.fillStyle = "#FFC857"; c.fillRect(40, h - 24, (w - 80) * 0.38, 6);
       }
       if (ch.name) {
-        c.font = "bold 30px Arial Black, Arial, sans-serif"; c.textAlign = "left";
+        c.font = "700 22px " + TYPE.display; c.textAlign = "left";
         const tw = c.measureText(ch.name.toUpperCase()).width;
-        c.fillStyle = "rgba(27,28,26,0.8)"; c.fillRect(16, 16, tw + 28, 40);
-        c.fillStyle = "#f3efe4"; c.fillText(ch.name.toUpperCase(), 30, 46);
+        c.fillStyle = "rgba(27,28,26,0.8)"; chip(16, 16, tw + 28, 40);
+        c.fillStyle = "#f3efe4"; c.fillText(ch.name.toUpperCase(), 30, 44);
       }
       badge(chIndex); tex.needsUpdate = true;
     }
@@ -852,7 +1127,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
       if (CHANNELS[chIndex].screen !== "static" || reduceMotion) return;
       staticClock += dt; if (staticClock > 0.09) { staticClock = 0; drawTV(); }
     };
-    drawTV();
+    drawTV(); whenTypeArrives(drawTV);
     dyn.screen_tv.material = glassOver(screenMat(tex), "living", meta.screens.screen_tv, RF.K.tv);
     const c0 = centre(S.screen_tv.map((p) => p.clone()));
     register("tv", "TV", 0.03, [2.55, EYE, c0.z], [c0.x, c0.y, c0.z]);
@@ -882,6 +1157,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
 
   /* Phone on the ring-light tripod -> TikTok */
   const phoneScreen = dyn.screen_phone, phoneCenter = centre(S.screen_phone.map((p) => p.clone()));
+  const phoneNormal0 = S.screen_phone[1].clone().sub(S.screen_phone[0]).cross(S.screen_phone[3].clone().sub(S.screen_phone[0])).normalize();      // the way the phone and its ring light face
   (function () {
     const tex = canvasTex(180, 380, (c, w, h) => {
       c.fillStyle = "#111"; c.fillRect(0, 0, w, h);
@@ -933,21 +1209,21 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   /* Framed poster over the bed -> about/contact */
   let frameMat = null;
   (function () {
-    const tex = canvasTex(400, 520, (c, w, h) => {
+    const photo = new Image(); let photoHere = false;            // Jay's photo replaces the "J" once it loads
+    const paint = (c, w, h) => {
       c.fillStyle = "#2E2E2E"; c.fillRect(0, 0, w, h);
       c.fillStyle = "#FFC857"; c.beginPath(); c.arc(w / 2, 200, 120, 0, Math.PI * 2); c.fill();
       c.fillStyle = "#508B3F"; c.fillRect(0, 300, w, 40);
-      c.fillStyle = "#2E2E2E"; c.font = "bold 170px Arial Black, Arial, sans-serif"; c.textAlign = "center"; c.fillText("J", w / 2, 262);
-      c.fillStyle = "#f3efe4"; c.font = "bold 44px Arial Black, Arial, sans-serif"; c.fillText("SAY HELLO", w / 2, 420);
-      c.font = "24px Arial, sans-serif"; c.fillStyle = "#b9b7ab"; c.fillText("slopking203@gmail.com", w / 2, 462);
-    });
-    const photo = new Image();                                   // Jay's photo replaces the "J" once it loads
-    photo.onload = () => {
-      const c = tex.image.getContext("2d");
-      c.save(); c.beginPath(); c.arc(200, 200, 112, 0, Math.PI * 2); c.clip();
-      c.drawImage(photo, 88, 88, 224, 224); c.restore(); tex.needsUpdate = true;
+      c.textAlign = "center";
+      if (photoHere) { c.save(); c.beginPath(); c.arc(200, 200, 112, 0, Math.PI * 2); c.clip(); c.drawImage(photo, 88, 88, 224, 224); c.restore(); }
+      else { c.fillStyle = "#2E2E2E"; c.font = "700 150px " + TYPE.display; c.fillText("J", w / 2, 256); }
+      c.fillStyle = "#f3efe4"; c.font = "700 38px " + TYPE.display; c.fillText("SAY HELLO", w / 2, 418);
+      const mail = (LINKS.frame && /^mailto:/.test(LINKS.frame.url || "")) ? LINKS.frame.url.slice(7) : "";
+      if (mail) { c.font = "500 23px " + TYPE.body; c.fillStyle = "#b9b7ab"; c.fillText(mail, w / 2, 462); }
     };
-    photo.src = "/img/jay.jpg";
+    const tex = canvasTex(400, 520, paint), again = () => { paint(tex.image.getContext("2d"), 400, 520); tex.needsUpdate = true; };
+    photo.onload = () => { photoHere = true; again(); };
+    photo.src = "/img/jay.jpg"; whenTypeArrives(again);
     frameMat = screenMat(tex);                                   // the frame hangs in the bedroom, which arrives a little later
     const c = centre(S.screen_frame.map((p) => p.clone()));
     register("frame", "Poster", 0.0, [7.3, EYE, -1.9], [c.x, c.y - 0.12, c.z]);
@@ -976,6 +1252,41 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     const a = S.screen_ebook, c = centre(a.map((p) => p.clone())), n = a[1].clone().sub(a[0]).cross(a[3].clone().sub(a[0])).normalize();
     register("ebook", "Ebook", 0.04, [c.x + n.x * 1.1, EYE, c.z + n.z * 1.1], [c.x, c.y - 0.12, c.z]);
   })();
+
+  /* ---------- glow ----------
+     Things that are switched on spill a little light into the lens. The neon sign and the ring light each get a soft halo:
+     a flat picture lying just in front of them that adds its light to whatever is behind it. Painted once, here. */
+  const glows = new THREE.Group(), WINDOW_GLOW = 0.10; scene.add(glows);
+  function halo(size, at, facing, strength, paint) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: canvasTex(256, 256, paint), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: strength, toneMapped: false }));
+    m.position.copy(at); m.lookAt(at.clone().add(facing)); m.renderOrder = 5; glows.add(m); return m;
+  }
+  if (P.NeonPlay) {                                           // the gold play sign over the arcade: the picture is 1 m across, its tube drawn where the real one hangs
+    const b = P.NeonPlay, y = (b.min[1] + b.max[1]) / 2, z = (b.min[2] + b.max[2]) / 2, hy = (b.max[1] - b.min[1]) / 2 * 256, hz = (b.max[2] - b.min[2]) / 2 * 256;
+    halo(1, new THREE.Vector3(b.min[0] - 0.012, y, z), new THREE.Vector3(-1, 0, 0), 0.75, (c, w, h) => {
+      c.translate(w / 2, h / 2); c.lineJoin = "round"; c.strokeStyle = "rgba(255,200,87,0.9)";
+      const tube = () => { c.beginPath(); c.moveTo(-hz, -hy); c.lineTo(hz, 0); c.lineTo(-hz, hy); c.closePath(); c.stroke(); };
+      c.shadowColor = "#FFC857"; c.lineWidth = 3;
+      for (const blur of [46, 46, 24, 10]) { c.shadowBlur = blur; tube(); }                          // wide and faint first, tight and bright last
+    });
+  }
+  halo(0.86, phoneCenter.clone().addScaledVector(phoneNormal0, 0.03), phoneNormal0, 0.42, (c, w, h) => {      // the ring light round the phone
+    const r = 0.215 / 0.86 * w, g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    const stops = [[0, 0.10], [r / (w / 2) - 0.22, 0.16], [r / (w / 2) - 0.05, 0.75], [r / (w / 2), 1], [r / (w / 2) + 0.06, 0.6], [r / (w / 2) + 0.24, 0.14], [1, 0]];
+    stops.forEach((s) => g.addColorStop(clamp(s[0], 0, 1), "rgba(255,241,220," + (s[1] * 0.6).toFixed(3) + ")")); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  }).material.side = THREE.FrontSide;
+  Object.keys(S).filter((k) => /^Window\.Pane/.test(k)).forEach((k) => {                              // daylight flaring round each window, strongest at the glass
+    const q = S[k], x0 = Math.min(q[0].x, q[1].x), x1 = Math.max(q[0].x, q[1].x), y0 = q[0].y, y1 = q[2].y, edge = 0.6, w = x1 - x0 + 2 * edge, hh = y1 - y0 + 2 * edge;
+    const m = halo(1, new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, q[0].z - 0.065), new THREE.Vector3(0, 0, -1), WINDOW_GLOW, (c, cw, ch) => {
+      const img = c.createImageData(cw, ch), px = img.data;
+      for (let j = 0, i4 = 0; j < ch; j++) for (let i = 0; i < cw; i++, i4 += 4) {
+        const u = (i + 0.5) / cw * w - w / 2, v = (j + 0.5) / ch * hh - hh / 2, dx = Math.max(0, Math.abs(u) - (x1 - x0) / 2), dy = Math.max(0, Math.abs(v) - (y1 - y0) / 2), d = Math.hypot(dx, dy);
+        const a = d > 0 ? Math.exp(-d * d / 0.07) * 0.9 + Math.exp(-d / 0.26) * 0.25 : 0.34; px[i4] = 244; px[i4 + 1] = 248; px[i4 + 2] = 255; px[i4 + 3] = 255 * Math.min(1, a) * (1 - Math.pow(Math.min(1, d / edge), 3));
+      }
+      c.putImageData(img, 0, 0);
+    });
+    m.scale.set(w, hh, 1);
+  });
 
   /* ---------- furniture and walls you can't walk through ---------- */
   const SOLID = ["Sofa", "SofaConsole", "CoffeeTable", "Console", "Bed", "Bench", "Nightstand", "Desk", "Chair", "Bookshelf", "Arcade", "Pouf", "RubberPlant", "SnakePlant", "Tripod",
@@ -1091,8 +1402,11 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   });
 
   /* ---------- floor marker ---------- */
-  const marker = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.2, 32), new THREE.MeshBasicMaterial({ color: C.gold, transparent: true, opacity: 0, toneMapped: false }));
+  const marker = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.18, 48), new THREE.MeshBasicMaterial({ color: C.gold, transparent: true, opacity: 0, toneMapped: false, depthWrite: false }));
   marker.rotation.x = -Math.PI / 2; marker.position.y = 0.022; scene.add(marker);
+  marker.add(new THREE.Mesh(new THREE.CircleGeometry(0.035, 24), marker.material));                 // the spot itself
+  const ripple = new THREE.Mesh(new THREE.RingGeometry(0.168, 0.18, 48), new THREE.MeshBasicMaterial({ color: C.gold, transparent: true, opacity: 0, toneMapped: false, depthWrite: false }));
+  marker.add(ripple); ripple.at = 1;                                                               // 0 as you tap, 1 when the ring has spread and gone
 
   /* ---------- camera state ---------- */
   const state = window.innerWidth < window.innerHeight ? { x: 4.80, z: -5.80, yaw: 2.52, pitch: -0.11 }      // you come in at the front door
@@ -1108,7 +1422,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   }
 
   function select(key) {
-    if (key === "remote") { setChannel(chIndex + 1, true); return; }
+    if (key === "remote") { setChannel(chIndex + 1, true); help.did("open"); return; }
     if (key === "arcade" && arcadeScreen && GAMES.length) { enterArcade(); return; }
     const it = interactives.find((i) => i.key === key); if (!it) return;
     const at = it.fit ? standBack(it) : it.view, room = roomAt(at.x, at.z);
@@ -1149,16 +1463,22 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     return { point: new THREE.Vector3(o.x + d.x * t * w, 0, o.z + d.z * t * w) };
   }
   let drag = null, hoverKey = null;
+  const spin = { yaw: 0, pitch: 0 };                            // the turn the view keeps for a moment after a flick
   canvas.addEventListener("pointerdown", (e) => {
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), tm: performance.now(), vy: 0, vp: 0, moved: false };
+    spin.yaw = spin.pitch = 0;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
-    panel.hidden = true; listBtn.setAttribute("aria-expanded", "false");
+    showPanel(false);
   });
   canvas.addEventListener("pointermove", (e) => {
     if (drag && e.pointerId === drag.id) {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
-      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { drag.moved = true; lookTo = null; if (way) { way.look = null; way.turn = false; } canvas.classList.add("dragging"); }
-      if (drag.moved) { state.yaw += dx * 0.0045; state.pitch = clamp(state.pitch + dy * 0.0045, -1.1, 1.1); }
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { drag.moved = true; lookTo = null; if (way) { way.look = null; way.turn = false; } canvas.classList.add("dragging"); help.did("look"); }
+      if (drag.moved) {
+        state.yaw += dx * 0.0045; state.pitch = clamp(state.pitch + dy * 0.0045, -1.1, 1.1);
+        const tn = performance.now(), el = Math.max(1, tn - drag.tm) / 1000, k = Math.min(1, el / 0.06); drag.tm = tn;      // how fast it is turning, smoothed over a few events
+        drag.vy += (dx * 0.0045 / el - drag.vy) * k; drag.vp += (dy * 0.0045 / el - drag.vp) * k;
+      }
     } else if (e.pointerType === "mouse") {
       const p = pick(e); canvas.classList.toggle("hot", !!(p && p.key)); hoverKey = (p && p.key) || null;
     }
@@ -1167,12 +1487,13 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   function endDrag(e) {
     if (!drag || e.pointerId !== drag.id) return;
     const d = drag; drag = null; canvas.classList.remove("dragging");
+    if (d.moved && e.type === "pointerup" && !reduceMotion && performance.now() - d.tm < 70) { spin.yaw = clamp(d.vy, -4, 4); spin.pitch = clamp(d.vp, -4, 4); }   // let go while still moving: the view coasts to a stop
     if (d.moved || e.type === "pointercancel" || performance.now() - d.t > 600) return;
     const p = pick(e); if (!p) return;
     if (p.key) { select(p.key); return; }
     closeCard();
     const to = { x: clamp(p.point.x, BOUNDS.x0, BOUNDS.x1), z: clamp(p.point.z, BOUNDS.z0, BOUNDS.z1) }, room = roomAt(to.x, to.z);
-    const go = () => { const w = route(state, to), end = w[w.length - 1]; marker.position.x = end.x; marker.position.z = end.z; marker.material.opacity = 0.9; walkTo(end, null, false); };
+    const go = () => { const w = route(state, to), end = w[w.length - 1]; marker.position.x = end.x; marker.position.z = end.z; marker.material.opacity = 0.9; ripple.at = reduceMotion ? 1 : 0; walkTo(end, null, false); help.did("walk"); };
     if (ROOMS[room].group) go();
     else { const mine = ++trip; toast(ROOMS[room].says); needRoom(room).then((ok) => { if (ok && mine === trip) go(); }); }
   }
@@ -1191,7 +1512,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   window.addEventListener("keydown", (e) => {
     const t = e.target; if (t && t !== canvas && t !== document.body) return;
     if (arcadeOn) return;
-    if (MOVE[e.code]) { keys[MOVE[e.code]] = true; moveTo = lookTo = way = null; trip++; e.preventDefault(); }
+    if (MOVE[e.code]) { keys[MOVE[e.code]] = true; moveTo = lookTo = way = null; trip++; e.preventDefault(); help.did(/^t/.test(MOVE[e.code]) ? "look" : "walk"); }
   });
   window.addEventListener("keyup", (e) => { if (MOVE[e.code]) keys[MOVE[e.code]] = false; });
   window.addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
@@ -1232,7 +1553,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   const sizeNow = new THREE.Vector2();
   /* draws with everything hidden that has no place in a mirror picture, and with the mirrors themselves switched off */
   function quietly(job) {
-    const hide = [marker], keep = [RF.floorK.value, RF.K.counter.value, RF.K.vanity.value, RF.K.tv.value], me = cat && cat.cat, bm = ROOMS.bath.mirror; if (bm) hide.push(...bm); if (me) hide.push(...me.group.children.slice(1));
+    const hide = [marker, glows], keep = [RF.floorK.value, RF.K.counter.value, RF.K.vanity.value, RF.K.tv.value], me = cat && cat.cat, bm = ROOMS.bath.mirror; if (bm) hide.push(...bm); if (me) hide.push(...me.group.children.slice(1));
     const plain = ROOMS.bath.plainGlass; if (plain) plain.visible = true;
     const was_ = hide.map((o) => o.visible); hide.forEach((o) => { o.visible = false; }); const maps = [RF.flat.floor.map.value, RF.flat.top.map.value];
     RF.floorK.value = RF.K.counter.value = RF.K.vanity.value = RF.K.tv.value = 0; RF.flat.floor.map.value = RF.flat.top.map.value = black; RF.pass.value = 1; if (me && me.look.pass) me.look.pass.value = 1;
@@ -1284,7 +1605,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     if ((moved && (!slot || turn % 2 === 0)) || turn === 0 || !RF.floorK.value) { mirrorPicture("floor", [0, 1, 0], 0); towards(RF.floorK, 1, Math.max(dt, 0.02)); } else towards(RF.floorK, 1, dt);
     if (slot && ((moved && turn % 2 === 1) || turn === 3 || !M_.fresh)) { mirrorPicture("top", FLAT[slot].n, FLAT[slot].d); M_.fresh = true; }
     /* can this device keep up? Only judged while the mirrors are redrawn every frame */
-    if (moved && !loadingRooms && dt < 0.05 + 1e-6) { M_.t += dt; M_.n++; if (M_.t > 2) { if (M_.n / M_.t < 40) { if (BLUR.on) BLUR.on = false; else M_.level--; } M_.t = M_.n = 0; } }
+    if (moved && opening >= 1 && !loadingRooms && dt < 0.05 + 1e-6) { M_.t += dt; M_.n++; if (M_.t > 2) { if (M_.n / M_.t < 40) { if (BLUR.on) BLUR.on = false; else M_.level--; } M_.t = M_.n = 0; } }
   }
 
   /* ---------- motion blur ----------
@@ -1530,7 +1851,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   function enterArcade(game) {
     if (!arcadeOn) {
       sel = defaultIndex();
-      arcadeOn = true; closeCard(); $("hint").hidden = true; topBar.hidden = true;
+      arcadeOn = true; closeCard(); help.hide(); help.did("open"); topBar.hidden = true;
       gameShield.hidden = false; gameBar.hidden = false; frameArcade();
     }
     if (game) { const i = GAMES.indexOf(game); if (i >= 0) sel = i; startGame(); }
@@ -1591,7 +1912,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     if (document.fullscreenElement || document.webkitFullscreenElement) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
     arcadeOn = false; playing = null; clearScreen();
     for (const k in held) held[k] = 0; btnHeld[0] = btnHeld[1] = 0;
-    gameBox.hidden = true; gameShield.hidden = true; gameBar.hidden = true; topBar.hidden = false; $("hint").hidden = false;
+    gameBox.hidden = true; gameShield.hidden = true; gameBar.hidden = true; topBar.hidden = false; help.show();
     canvas.focus({ preventScroll: true });
     return true;
   }
@@ -1661,20 +1982,51 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   const cat = window.StudioCat && StudioCat.add({ scene, camera, renderer, lite: LITE, still: reduceMotion, visitor: () => state });
 
   /* ---------- loop ---------- */
+  /* ---------- how sharp Lite draws ----------
+     Lite starts at 1.25 screen pixels to each CSS pixel, which is soft on today's phone screens. Once the room is up it watches
+     a second or so of frames: if none are late it draws more pixels (1.6, then 2, never more than the screen has), and if a
+     step turns out to be too much it goes back down and stays there. A phone that is only just keeping up never tries.
+     Later on it only ever steps back down, if the phone warms up and slows. */
+  const SHARP = LITE ? { steps: [1.25, 1.6, 2].map((v) => Math.min(v, window.devicePixelRatio || 1)).filter((v, i, a) => a.indexOf(v) === i), at: 0, t: 0, n: 0, late: 0, wait: 1, tried: false, misses: 0, done: false } : null;
+  function sharpen(raw) {
+    const S = SHARP; if (raw > 0.25 || loadingRooms || document.hidden) { S.t = S.n = S.late = 0; return; }      // a stalled tab or a room arriving says nothing about the phone
+    if (S.wait > 0) { S.wait -= raw; return; }
+    S.t += raw; S.n++; if (raw > 0.024) S.late++;
+    if (S.t < (S.done ? 3 : 1.2)) return;
+    const fps = S.n / S.t, smooth = fps > 54 && S.late <= S.n * 0.08; S.t = S.n = S.late = 0;
+    const set = (i) => { S.at = i; pixelRatio = S.steps[i]; renderer.setPixelRatio(pixelRatio); resize(); S.wait = 0.6; };
+    if (S.done) { if (fps < 40 && S.at > 0) set(S.at - 1); return; }
+    if (S.tried && !smooth) { set(S.at - 1); S.done = true; }                  // that step was too much
+    else if (smooth && S.at < S.steps.length - 1) { set(S.at + 1); S.tried = true; }
+    else if (smooth || ++S.misses >= 3) S.done = true;
+  }
+
+  /* ---------- loop ---------- */
   const v = new THREE.Vector3(); let last = performance.now(); const perf = { n: 0, t: 0 };
+  const push = { f: 0, s: 0, t: 0 };                            // the keys, eased, so a walk on the keyboard gets going and stops like a person does
+  let pace = 0, stride = 0, sway = 0, opening = reduceMotion ? 1 : 0;      // walking speed now; where in a step you are and how much it shows; 0 as the room appears, 1 once the camera has settled
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
     if (cat) cat.tick(dt);
 
     const ox = state.x, oz = state.z, forced = !!moveTo;          // a planned walk already keeps clear of everything
-    const f = (keys.f ? 1 : 0) - (keys.b ? 1 : 0), s = (keys.r ? 1 : 0) - (keys.l ? 1 : 0);
-    if (keys.tl) state.yaw += 1.8 * dt; if (keys.tr) state.yaw -= 1.8 * dt;
+    const ek = reduceMotion ? 1 : 1 - Math.exp(-dt * 12);
+    push.f += ((keys.f ? 1 : 0) - (keys.b ? 1 : 0) - push.f) * ek; push.s += ((keys.r ? 1 : 0) - (keys.l ? 1 : 0) - push.s) * ek; push.t += ((keys.tl ? 1 : 0) - (keys.tr ? 1 : 0) - push.t) * ek;
+    const f = Math.abs(push.f) > 0.01 ? push.f : 0, s = Math.abs(push.s) > 0.01 ? push.s : 0;
+    if (Math.abs(push.t) > 0.01) state.yaw += 1.8 * push.t * dt;
     if (f || s) {
       const sp = 2.6 * dt, sy = Math.sin(state.yaw), cy = Math.cos(state.yaw);
       state.x += (-sy * f + cy * s) * sp; state.z += (-cy * f - sy * s) * sp;
     }
+    if ((spin.yaw || spin.pitch) && !drag) {                      // coasting after a flick
+      if (lookTo) spin.yaw = spin.pitch = 0;
+      else { state.yaw += spin.yaw * dt; state.pitch = clamp(state.pitch + spin.pitch * dt, -1.1, 1.1); const k = Math.exp(-dt * 9); spin.yaw *= k; spin.pitch *= k; if (Math.abs(spin.yaw) + Math.abs(spin.pitch) < 0.02) spin.yaw = spin.pitch = 0; }
+    }
+    if (!moveTo) pace = 0;
     if (moveTo) {
-      let left = 3.2 * dt;
+      let ahead = Math.hypot(moveTo.x - state.x, moveTo.z - state.z), p_ = moveTo; if (way) for (const q of way) { ahead += Math.hypot(q.x - p_.x, q.z - p_.z); p_ = q; }
+      pace = Math.min(3.2, pace + 8 * dt, Math.sqrt(0.5 + 9 * ahead));        // gets going, holds its stride, then eases into the stop
+      let left = pace * dt;
       while (moveTo && left > 0) {
         const dx = moveTo.x - state.x, dz = moveTo.z - state.z, dist = Math.hypot(dx, dz);
         if (dist <= left) { state.x = moveTo.x; state.z = moveTo.z; left -= dist; moveTo = way && way.length ? way.shift() : null; }
@@ -1703,10 +2055,17 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
     /* a phone that can't keep up in Full gets fewer pixels to draw, without reloading */
     if (!LITE && perf.n >= 0 && !loadingRooms) { perf.n++; perf.t += dt;
       if (perf.t > 4) { if (perf.n / perf.t < 27 && pixelRatio > 1) { pixelRatio = 1; renderer.setPixelRatio(1); resize(); BLUR.on = false; } perf.n = -1; } }
+    if (SHARP && SHARP.steps.length > 1 && opening >= 1) sharpen(raw);
     if (marker.material.opacity > 0) marker.material.opacity = Math.max(0, marker.material.opacity - dt * (moveTo ? 0.4 : 2.5));
+    if (ripple.at < 1) { ripple.at = Math.min(1, ripple.at + dt / 0.6); const e = 1 - Math.pow(1 - ripple.at, 3); ripple.scale.setScalar(1 + 1.2 * e); ripple.material.opacity = 0.55 * (1 - ripple.at); }
 
-    const bob = (moveTo || f || s) && !reduceMotion ? Math.sin(now * 0.011) * 0.018 : 0;
-    camera.position.set(state.x, EYE + bob, state.z);
+    const going = moveTo ? pace / 3.2 : Math.min(1, Math.hypot(f, s));        // the head rises and falls with each step, more the faster you go, and settles as you stop
+    stride += dt * 11 * going; sway += ((reduceMotion ? 0 : going) - sway) * (1 - Math.exp(-dt * 7));
+    camera.position.set(state.x, EYE + Math.sin(stride) * 0.018 * sway, state.z);
+    if (opening < 1) {                                            // the room opens from half a step back and glides to where you stand
+      opening = Math.min(1, opening + dt / 2.4); const back = 0.6 * Math.pow(1 - opening, 3);
+      camera.position.x += Math.sin(state.yaw) * back; camera.position.z += Math.cos(state.yaw) * back;
+    }
     camera.rotation.set(state.pitch, state.yaw, 0);
     camera.updateMatrixWorld();
     const inRoom = showRooms();
@@ -1736,7 +2095,7 @@ const FLAT_URL = (SITE.versions && SITE.versions.flat) || "";
   }
 
   function start(saved) {
-    if (saved && typeof saved.x === "number") { state.x = saved.x; state.z = saved.z; state.yaw = saved.yaw; state.pitch = saved.pitch; }
+    if (saved && typeof saved.x === "number") { state.x = saved.x; state.z = saved.z; state.yaw = saved.yaw; state.pitch = saved.pitch; opening = 1; }
     setChannel(saved && typeof saved.ch === "number" ? saved.ch : 0, false);
     requestAnimationFrame(frame);
     if (roomAt(state.x, state.z) !== "living") needRoom(roomAt(state.x, state.z));

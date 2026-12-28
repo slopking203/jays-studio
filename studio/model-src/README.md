@@ -28,3 +28,9 @@ Hairline scratches, specks of dust and the grain of wood and cloth are too fine 
 
 Reflections are drawn live by the page, not baked: see `reflections` and `keeping the mirrors up to date` in `../index.html`. If a
 counter or the TV moves, change its height or wall in `FLAT` and `rLevel` there. Brass is material 15 in `DETAIL` and stays almost clean.
+
+The view out of the windows is painted by the page too, not baked and not a photo: see `the view out of the windows` in `../index.html`
+(sky, far hills, a row of houses, a row of garden trees and the lawn below). Its sun stands where `SUN` in `build.py` shines from, so the
+bright sky lines up with the sun patches on the floor: if `SUN` changes, change `SUN` in that block to match. The soft halos round the
+windows, the neon sign and the ring light are in `glow`; they find the windows, `NeonPlay` and the phone from `meta.json`, so they follow
+those if they move.
